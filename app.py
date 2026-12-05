@@ -9,9 +9,10 @@ import xml.etree.ElementTree as ET
 import urllib.parse
 from gtts import gTTS
 import io
+import time
 
 # પેજ સેટિંગ
-st.set_page_config(page_title="My Self-Evolving AI", page_icon="🧠", layout="wide")
+st.set_page_config(page_title="All-Rounder AI", page_icon="🧠", layout="wide")
 
 # --- Custom CSS for Gemini-like Clean Mobile App UI & Hide Toolbar/Footer ---
 st.markdown("""
@@ -28,10 +29,11 @@ st.markdown("""
         header {visibility: hidden;}
         [data-testid="stToolbarActions"] {display: none !important;}
         [data-testid="stDecoration"] {display: none !important;}
+        [data-testid="stSidebar"] {display: none !important;} /* Sidebar છુપાવેલ છે કારણ કે હવે કસ્ટમ ટોપ બાર અને પોપઓવર મેનુ છે */
 
         /* Reduce top padding for a clean, mobile-app-like view */
         .block-container {
-            padding-top: 1rem !important;
+            padding-top: 0.5rem !important;
             padding-bottom: 2rem !important;
         }
         
@@ -58,6 +60,16 @@ st.markdown("""
             padding: 10px;
             margin-bottom: 10px;
         }
+        
+        /* Top Navigation Bar Styling */
+        .gemini-top-bar {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            border-bottom: 1px solid #eee;
+            padding-bottom: 10px;
+            margin-bottom: 15px;
+        }
     </style>
 """, unsafe_allow_html=True)
 
@@ -69,6 +81,7 @@ REPO_NAME = st.secrets.get("REPO_NAME", "")
 client = genai.Client(api_key=GEMINI_API_KEY)
 MODEL = "gemini-3.5-flash-lite"
 MEMORY_FILE = "ai_memory.json"
+HISTORY_FILE = "chat_history.json"
 
 # --- ફ્રી લાઈવ ઈન્ટરનેટ સર્ચ (Google News RSS & Fallback Web Search) ---
 def live_web_search(query, max_results=5):
@@ -116,7 +129,7 @@ def live_web_search(query, max_results=5):
     except Exception as e:
         return f"Search error: {e}"
 
-# --- મેમરી સિસ્ટમ (Long-Term Memory) ---
+# --- મેમરી અને ચેટ હિસ્ટ્રી સિસ્ટમ ---
 def load_memory():
     if os.path.exists(MEMORY_FILE):
         with open(MEMORY_FILE, "r", encoding="utf-8") as f:
@@ -127,35 +140,118 @@ def save_memory(mem):
     with open(MEMORY_FILE, "w", encoding="utf-8") as f:
         json.dump(mem, f, ensure_ascii=False, indent=2)
 
-memory = load_memory()
+def load_chat_histories():
+    if os.path.exists(HISTORY_FILE):
+        with open(HISTORY_FILE, "r", encoding="utf-8") as f:
+            try:
+                return json.load(f)
+            except:
+                return {}
+    return {}
 
-# --- SIDEBAR: Gemini Style Navigation ---
-with st.sidebar:
-    st.markdown("### 🧠 Gemini All-Rounder (v2.7)")
-    st.markdown("---")
-    selected_tab = st.radio(
-        "મેનુ પસંદ કરો:",
-        [
-            "💬 Personal Chat",
-            "🛠️ Developer & Upgrade",
-            "🌐 24/7 AI News"
-        ]
-    )
-    st.markdown("---")
-    st.caption("Secured & Self-Evolving AI System")
+def save_chat_histories(histories):
+    with open(HISTORY_FILE, "w", encoding="utf-8") as f:
+        json.dump(histories, f, ensure_ascii=False, indent=2)
+
+memory = load_memory()
+chat_histories = load_chat_histories()
+
+# Session State Initializations
+if "current_chat_id" not in st.session_state:
+    default_id = f"chat_{int(time.time())}"
+    st.session_state.current_chat_id = default_id
+    if default_id not in chat_histories:
+        chat_histories[default_id] = {"title": "નવી ચેટ", "messages": []}
+        save_chat_histories(chat_histories)
+
+if "messages" not in st.session_state:
+    st.session_state.messages = chat_histories.get(st.session_state.current_chat_id, {}).get("messages", [])
+
+if "selected_tab" not in st.session_state:
+    st.session_state.selected_tab = "💬 Personal Chat"
+
+# --- Gemini Style Top Bar (Custom Header) ---
+col_top1, col_top2, col_top3 = st.columns([1, 4, 1])
+
+with col_top1:
+    with st.popover("☰", use_container_width=True):
+        st.markdown("### 🧠 All-Rounder AI (v2.7)")
+        st.markdown("---")
+        
+        # Navigation inside Popover Menu
+        nav_choice = st.radio(
+            "મેનુ પસંદ કરો:",
+            [
+                "💬 Personal Chat",
+                "🛠️ Developer & Upgrade",
+                "🌐 24/7 AI News"
+            ],
+            index=["💬 Personal Chat", "🛠️ Developer & Upgrade", "🌐 24/7 AI News"].index(st.session_state.selected_tab)
+        )
+        if nav_choice != st.session_state.selected_tab:
+            st.session_state.selected_tab = nav_choice
+            st.rerun()
+            
+        st.markdown("---")
+        st.markdown("### 🕒 Chat History")
+        
+        # Display list of chat histories
+        all_chats = load_chat_histories()
+        for cid, cdata in list(all_chats.items()):
+            col_h1, col_h2 = st.columns([4, 1])
+            with col_h1:
+                if st.button(cdata.get("title", "ચેટ")[:20], key=f"hist_btn_{cid}", use_container_width=True):
+                    st.session_state.current_chat_id = cid
+                    st.session_state.messages = cdata.get("messages", [])
+                    st.session_state.selected_tab = "💬 Personal Chat"
+                    st.rerun()
+            with col_h2:
+                if st.button("🗑️", key=f"del_hist_{cid}"):
+                    if cid in all_chats:
+                        del all_chats[cid]
+                        save_chat_histories(all_chats)
+                        if st.session_state.current_chat_id == cid:
+                            new_id = f"chat_{int(time.time())}"
+                            st.session_state.current_chat_id = new_id
+                            all_chats[new_id] = {"title": "નવી ચેટ", "messages": []}
+                            save_chat_histories(all_chats)
+                            st.session_state.messages = []
+                        st.rerun()
+
+with col_top2:
+    st.markdown("<h3 style='text-align: center; margin: 0; background: linear-gradient(90deg, #4285F4, #9B51E0); -webkit-background-clip: text; -webkit-text-fill-color: transparent;'>All-Rounder AI</h3>", unsafe_allow_html=True)
+
+with col_top3:
+    if st.button("➕", use_container_width=True, help="New Chat"):
+        # Save current messages first if any
+        if st.session_state.messages:
+            all_chats = load_chat_histories()
+            if st.session_state.current_chat_id in all_chats:
+                all_chats[st.session_state.current_chat_id]["messages"] = st.session_state.messages
+                save_chat_histories(all_chats)
+        
+        new_id = f"chat_{int(time.time())}"
+        st.session_state.current_chat_id = new_id
+        st.session_state.messages = []
+        all_chats = load_chat_histories()
+        all_chats[new_id] = {"title": "નવી ચેટ", "messages": []}
+        save_chat_histories(all_chats)
+        st.session_state.selected_tab = "💬 Personal Chat"
+        st.rerun()
+
+st.markdown("---")
+
+selected_tab = st.session_state.selected_tab
 
 # ================= TAB 1: PERSONAL CHAT + AI COUNCIL + VISION + VOICE =================
 if selected_tab == "💬 Personal Chat":
-    
-    if "messages" not in st.session_state:
-        st.session_state.messages = []
 
     # Gemini-style Welcome Screen if chat is empty
     if len(st.session_state.messages) == 0:
         st.markdown("""
             <div class="main-title-container">
                 <div class="main-title">નમસ્તે અલ્પેશ, આજે હું તમને શું મદદ કરી શકું?</div>
-                <div class="sub-title">તમારા પ્રશ્નો પૂછો, AI Council થી ચર્ચા કરો અથવા ફોટો/ઓડિયો શેર કરો.</div>
+                <div class="sub-title">તમારા પ્રશ્નો પૂછો, AI Council થી ચર્ચા કરો અથવા ફોટો શેર કરો.</div>
             </div>
         """, unsafe_allow_html=True)
 
@@ -172,8 +268,10 @@ if selected_tab == "💬 Personal Chat":
         )
         uploaded_img = st.file_uploader("📷 Vision (ફોટો અપલોડ કરો)", type=["png", "jpg", "jpeg"])
         voice_enabled = st.checkbox("🔊 AI બોલીને જવાબ આપે (Text-to-Speech)", value=False)
-
-    audio_bytes_input = st.audio_input("🎤 બોલીને સવાલ પૂછો (Voice Input)")
+        audio_bytes_input = st.audio_input("🎤 બોલીને સવાલ પૂછો (Voice Input)")
+    
+    if 'audio_bytes_input' not in locals():
+        audio_bytes_input = None
 
     for idx, msg in enumerate(st.session_state.messages):
         with st.chat_message(msg["role"]):
@@ -210,6 +308,14 @@ if selected_tab == "💬 Personal Chat":
 
     if active_prompt:
         st.session_state.messages.append({"role": "user", "content": active_prompt})
+        
+        # Update chat title if it's the first message
+        if len(st.session_state.messages) == 1:
+            all_chats = load_chat_histories()
+            if st.session_state.current_chat_id in all_chats:
+                all_chats[st.session_state.current_chat_id]["title"] = active_prompt[:30]
+                save_chat_histories(all_chats)
+
         with st.chat_message("user"):
             st.markdown(active_prompt)
             if 'uploaded_img' in locals() and uploaded_img:
@@ -294,6 +400,13 @@ if selected_tab == "💬 Personal Chat":
                                 st.error(f"TTS Error: {inner_e}")
 
         st.session_state.messages.append({"role": "assistant", "content": final_ans})
+        
+        # Save chat history to JSON
+        all_chats = load_chat_histories()
+        if st.session_state.current_chat_id in all_chats:
+            all_chats[st.session_state.current_chat_id]["messages"] = st.session_state.messages
+            save_chat_histories(all_chats)
+            
         st.rerun()
 
 # ================= TAB 2: DEVELOPER & SELF-UPGRADE CHAT =================
@@ -301,7 +414,7 @@ elif selected_tab == "🛠️ Developer & Upgrade":
     st.subheader("🛠️ Developer Chat — કોડ અને Self-Improvement Engine")
     st.info("અહીં તમે જે કમાન્ડ આપશો, AI પોતાનો `app.py` કોડ વાંચશે, Security Check કરશે અને નવો અપગ્રેડેડ કોડ બનાવશે.")
 
-    dev_cmd = st.text_area("અપગ્રેડ કમાન્ડ લખો:", placeholder="દા.ત. ચેટમાં વોઈસ ફીચર ઉમેર અથવા કોઈ નવું ટૂલ ઉમેર...")
+    dev_cmd = st.text_area("અપગ્રેડ કમાન્ડ લખો:", placeholder="દા.ત. નવું ફીચર ઉમેર...")
 
     if st.button("🚀 કોડ એનાલિસિસ અને અપગ્રેડ તૈયાર કરો"):
         if not GITHUB_TOKEN or not REPO_NAME:
@@ -323,10 +436,10 @@ elif selected_tab == "🛠️ Developer & Upgrade":
                 
                 કડક નિયમો:
                 1. MODEL નું નામ ક્યારેય બદલવું નહીં — MODEL હંમેશા "gemini-3.5-flash-lite" જ રાખવું.
-                2. જૂના કોઈ પણ ફીચર તૂટવા ન જોઈએ.
+                2. જૂના કોઈ પણ ફીચર તૂટવા ન જોઈએ (દા.ત. AI Council, Memory, Chat History, Top Bar, Search, Voice, Rollback).
                 3. કોડ સુરક્ષિત (Security Audited) અને એરર વગરનો હોવો જોઈએ.
                 4. કોઈ વધારાની વાત વગર માત્ર સંપૂર્ણ અપડેટેડ Python કોડ જ આપજે. 
-                5. જો મોડેલ રિસ્પોન્સમાં ```python અને ``` માર્કડાઉન ટેગ્સ આવે, તો તેને સંપૂર્ણપણે સાફ કરીને માત્ર શુદ્ધ પાયથોન કોડ જ આપજે જેથી SyntaxError ન થાય.
+                5. મોડેલ રિસ્પોન્સમાં ક્યારેય ```python કે ``` માર્કડાઉન ટેગ્સ ન હોવા જોઈએ જેથી SyntaxError ન થાય. સીધો જ શુદ્ધ પાયથોન કોડ શરૂ થવો જોઈએ.
                 """
                 new_code = client.models.generate_content(model=MODEL, contents=upgrade_prompt).text
                 
@@ -352,7 +465,7 @@ elif selected_tab == "🛠️ Developer & Upgrade":
                     તપાસો કે:
                     1. કોઈ સિન્ટેક્સ એરર (Syntax Error) તો નથી ને?
                     2. કોઈ API Key અથવા સિક્રેટ ડેટા હાર્ડકોડેડ નથી ને?
-                    3. જૂના જરૂરી ફીચર્સ (જેવા કે AI Council, Memory, Search) હટાવી દેવામાં આવ્યા નથી ને?
+                    3. જૂના જરૂરી ફીચર્સ હટાવી દેવામાં આવ્યા નથી ને?
                     
                     ટૂંકો અને સ્પષ્ટ ગુજરાતીમાં રિપોર્ટ આપો.
                     """
@@ -417,7 +530,7 @@ elif selected_tab == "🛠️ Developer & Upgrade":
                                 old_code,
                                 current_file.sha
                             )
-                            st.success(f" સફળતાપૂર્વક વર્ઝન {c_sha[:7]} પર રોલબેક થઈ ગયું!")
+                            st.success(f"સફળતાપૂર્વક વર્ઝન {c_sha[:7]} પર રોલબેક થઈ ગયું!")
                             st.rerun()
                         except Exception as e:
                             st.error(f"Rollback Error: {e}")
