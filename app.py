@@ -12,7 +12,7 @@ import io
 
 # પેજ સેટિંગ
 st.set_page_config(page_title="My Self-Evolving AI", page_icon="🧠", layout="wide")
-st.title("🧠 My Self-Evolving All-Rounder AI (v2.4)")
+st.title("🧠 My Self-Evolving All-Rounder AI (v2.5)")
 
 # API Keys (Streamlit Secrets માંથી)
 GEMINI_API_KEY = st.secrets["GEMINI_API_KEY"]
@@ -120,7 +120,6 @@ with tab1:
             
             # Feedback Learning for Assistant messages
             if msg["role"] == "assistant":
-                feedback_key = f"feedback_{idx}"
                 col_fb1, col_fb2 = st.columns([1, 10])
                 with col_fb1:
                     if st.button("👍", key=f"thumb_up_{idx}" ):
@@ -180,7 +179,7 @@ with tab1:
                             )
                             contents.append(audio_part)
                         except Exception as e:
-                            st.warning(f"অડિયો ప్రాਸెస్ చేయడంలో ఎర్రర్: {e}")
+                            st.warning(f"ઓડિયો પ્રોસેસ કરવામાં એરર: {e}")
 
                     base_context = f"Memory (Facts): {memory['facts']}\nRules/Corrections: {memory['rules']}\nUser Question: {active_prompt}"
 
@@ -227,7 +226,6 @@ with tab1:
                             fp.seek(0)
                             st.audio(fp, format='audio/mp3')
                         except Exception as e:
-                            # Fallback to English if Gujarati TTS fails or encounters issues
                             try:
                                 tts = gTTS(text=final_ans, lang='en', slow=False)
                                 fp = io.BytesIO()
@@ -288,9 +286,29 @@ with tab2:
 
                 st.session_state["new_code"] = new_code
                 st.session_state["file_sha"] = file_obj.sha
-                st.success("✅ નવો કોડ તૈયાર છે! નીચે ચેક કરીને Approve કરો.")
+
+                # Self Security Audit Analysis
+                with st.spinner("🛡️ Self Security Audit ચાલુ છે..."):
+                    audit_prompt = f"""
+                    આ નવા પાયથોન કોડનું સુરક્ષા પરીક્ષણ (Security Audit) કરો:
+                    {new_code}
+                    
+                    તપાસો કે:
+                    1. કોઈ સિન્ટેક્સ એરર (Syntax Error) તો નથી ને?
+                    2. કોઈ API Key અથવા સિક્રેટ ડેટા હાર્ડકોડેડ નથી ને?
+                    3. જૂના જરૂરી ફીચર્સ (જેવા કે AI Council, Memory, Search) હટાવી દેવામાં આવ્યા નથી ને?
+                    
+                    ટૂંકો અને સ્પષ્ટ ગુજરાતીમાં રિપોર્ટ આપો.
+                    """
+                    audit_report = client.models.generate_content(model=MODEL, contents=audit_prompt).text
+                    st.session_state["audit_report"] = audit_report
+
+                st.success("✅ નવો કોડ તૈયાર છે! નીચે સિક્યુરિટી ઓડિટ રિપોર્ટ ચેક કરીને Approve કરો.")
 
     if "new_code" in st.session_state:
+        st.markdown("### 🛡️ Security Audit Report")
+        st.info(st.session_state.get("audit_report", "ઓડિટ ઉપલબ્ધ નથી."))
+
         st.code(st.session_state["new_code"], language="python")
         if st.button("✅ Approve & Live Upgrade AI"):
             g = Github(GITHUB_TOKEN)
@@ -304,6 +322,52 @@ with tab2:
             st.balloons()
             st.success("🎉 AI અપગ્રેડ થઈ ગયું! GitHub પર નવું વર્ઝન સેવ થયું છે અને ૩૦ સેકન્ડમાં વેબસાઈટ અપડેટ થશે.")
             del st.session_state["new_code"]
+            if "audit_report" in st.session_state:
+                del st.session_state["audit_report"]
+
+    # --- Version Control & Rollback Section ---
+    st.markdown("---")
+    st.subheader("🕒 Version History & Rollback")
+    if GITHUB_TOKEN and REPO_NAME:
+        if st.button("🔄 વર્ઝન હિસ્ટ્રી લોડ કરો"):
+            try:
+                g = Github(GITHUB_TOKEN)
+                repo = g.get_repo(REPO_NAME)
+                commits = list(repo.get_commits(path="app.py")[:5])
+                st.session_state["commits_list"] = commits
+            except Exception as e:
+                st.error(f"હિસ્ટ્રી મેળવવામાં એરર: {e}")
+
+        if "commits_list" in st.session_state:
+            for commit in st.session_state["commits_list"]:
+                c_msg = commit.commit.message
+                c_date = commit.commit.committer.date
+                c_sha = commit.sha
+                
+                col_c1, col_c2 = st.columns([4, 1])
+                with col_c1:
+                    st.text(f"📌 {c_msg} (Date: {c_date})")
+                with col_c2:
+                    if st.button("⏪ Rollback", key=f"rollback_{c_sha}"):
+                        try:
+                            g = Github(GITHUB_TOKEN)
+                            repo = g.get_repo(REPO_NAME)
+                            file_content = repo.get_contents("app.py", ref=c_sha)
+                            old_code = file_content.decoded_content.decode("utf-8")
+                            
+                            current_file = repo.get_contents("app.py")
+                            repo.update_file(
+                                "app.py",
+                                f"Rollback to commit {c_sha[:7]}",
+                                old_code,
+                                current_file.sha
+                            )
+                            st.success(f" સફળતાપૂર્વક વર્ઝન {c_sha[:7]} પર રોલબેક થઈ ગયું!")
+                            st.rerun()
+                        except Exception as e:
+                            st.error(f"Rollback Error: {e}")
+    else:
+        st.info("વર્ઝન હિસ્ટ્રી જોવા માટે GitHub Secrets સેટ હોવા જરૂરી છે.")
 
 # ================= TAB 3: 24/7 AI NEWS & EVOLUTION LAB =================
 with tab3:
