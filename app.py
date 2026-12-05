@@ -25,7 +25,6 @@ st.markdown("""
         /* Hide Streamlit Header, Footer, and Hamburger Menu */
         #MainMenu {visibility: hidden;}
         footer {visibility: hidden;}
-        header {visibility: hidden;}
         
         /* Custom Styling for Gemini-like Look */
         .main-title-container {
