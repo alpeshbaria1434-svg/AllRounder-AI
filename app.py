@@ -13,7 +13,7 @@ import io
 # પેજ સેટિંગ
 st.set_page_config(page_title="My Self-Evolving AI", page_icon="🧠", layout="wide")
 
-# --- Custom CSS for Gemini-like Clean UI, Scroll Fix, and Hide Default Streamlit Elements ---
+# --- Custom CSS for Gemini-like Clean Mobile App UI & Hide Toolbar/Footer ---
 st.markdown("""
     <style>
         /* Overscroll fix to prevent accidental page refresh/bounce on mobile */
@@ -22,17 +22,26 @@ st.markdown("""
             overscroll-behavior: none !important;
         }
 
-        /* Hide Streamlit Header, Footer, and Hamburger Menu */
+        /* Hide Streamlit Header, Footer, Hamburger Menu, and Toolbar (Fork/GitHub/Three dots) */
         #MainMenu {visibility: hidden;}
         footer {visibility: hidden;}
+        header {visibility: hidden;}
+        [data-testid="stToolbarActions"] {display: none !important;}
+        [data-testid="stDecoration"] {display: none !important;}
+
+        /* Reduce top padding for a clean, mobile-app-like view */
+        .block-container {
+            padding-top: 1rem !important;
+            padding-bottom: 2rem !important;
+        }
         
         /* Custom Styling for Gemini-like Look */
         .main-title-container {
             text-align: center;
-            padding: 40px 20px 20px 20px;
+            padding: 20px 10px 10px 10px;
         }
         .main-title {
-            font-size: 2.5rem;
+            font-size: 2.2rem;
             font-weight: 700;
             background: linear-gradient(90deg, #4285F4, #9B51E0, #EA4335);
             -webkit-background-clip: text;
@@ -40,7 +49,7 @@ st.markdown("""
         }
         .sub-title {
             color: #777;
-            font-size: 1.1rem;
+            font-size: 1rem;
         }
 
         /* Rounded Chat Bubbles & Input styling */
@@ -122,7 +131,7 @@ memory = load_memory()
 
 # --- SIDEBAR: Gemini Style Navigation ---
 with st.sidebar:
-    st.markdown("### 🧠 Gemini All-Rounder (v2.6)")
+    st.markdown("### 🧠 Gemini All-Rounder (v2.7)")
     st.markdown("---")
     selected_tab = st.radio(
         "મેનુ પસંદ કરો:",
