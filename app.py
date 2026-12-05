@@ -4,11 +4,12 @@ import os
 from PIL import Image
 from google import genai
 from github import Github
-from duckduckgo_search import DDGS
+import urllib.request
+import xml.etree.ElementTree as ET
 
 # પેજ સેટિંગ
 st.set_page_config(page_title="My Self-Evolving AI", page_icon="🧠", layout="wide")
-st.title("🧠 My Self-Evolving All-Rounder AI (v2.1)")
+st.title("🧠 My Self-Evolving All-Rounder AI (v2.2)")
 
 # API Keys (Streamlit Secrets માંથી)
 GEMINI_API_KEY = st.secrets["GEMINI_API_KEY"]
@@ -19,17 +20,51 @@ client = genai.Client(api_key=GEMINI_API_KEY)
 MODEL = "gemini-3.5-flash-lite"
 MEMORY_FILE = "ai_memory.json"
 
-# --- ફ્રી લાઈવ ઈન્ટરનેટ સર્ચ ફંક્શન (DuckDuckGo) ---
+# --- ફ્રી લાઈવ ઈન્ટરનેટ સર્ચ (Google News RSS & Fallback Web Search) ---
 def live_web_search(query, max_results=5):
     try:
-        with DDGS() as ddgs:
-            results = list(ddgs.text(query, max_results=max_results))
-        if not results:
-            return "ઈન્ટરનેટ પરથી કોઈ પરિણામ મળ્યું નથી."
+        # જો કમાન્ડમાં AI News સંબંધિત હોય તો Google News RSS નો સીધો ઉપયોગ કરો
+        if "AI" in query or "news" in query or "models" in query or "ChatGPT" in query:
+            rss_url = "https://news.google.com/rss/search?q=Artificial+Intelligence+AI+models&hl=en-IN&gl=IN&ceid=IN:en"
+            req = urllib.request.Request(
+                rss_url, 
+                headers={'User-Agent': 'Mozilla/5.0'}
+            )
+            with urllib.request.urlopen(req, timeout=10) as response:
+                xml_data = response.read()
+            
+            root = ET.fromstring(xml_data)
+            items = root.findall('./channel/item')
+            formatted = ""
+            count = 0
+            for item in items:
+                if count >= max_results:
+                    break
+                title = item.find('title').text if item.find('title') is not None else ''
+                link = item.find('link').text if item.find('link') is not None else ''
+                pub_date = item.find('pubDate').text if item.find('pubDate') is not None else ''
+                formatted += f"- **{title}** (Date: {pub_date})\n  Link: {link}\n\n"
+                count += 1
+            if formatted:
+                return formatted
+
+        # સામાન્ય સર્ચ માટે DuckDuckGo અથવા અન્ય પબ્લિક RSS ફૉલબૅક
+        fallback_url = f"https://news.google.com/rss/search?q={urllib.parse.quote(query)}&hl=en-IN&gl=IN&ceid=IN:en"
+        req = urllib.request.Request(fallback_url, headers={'User-Agent': 'Mozilla/5.0'})
+        with urllib.request.urlopen(req, timeout=10) as response:
+            xml_data = response.read()
+        root = ET.fromstring(xml_data)
+        items = root.findall('./channel/item')
         formatted = ""
-        for r in results:
-            formatted += f"- **{r.get('title', '')}**: {r.get('body', '')} (Link: {r.get('href', '')})\n"
-        return formatted
+        count = 0
+        for item in items:
+            if count >= max_results:
+                break
+            title = item.find('title').text if item.find('title') is not None else ''
+            link = item.find('link').text if item.find('link') is not None else ''
+            formatted += f"- **{title}**\n  Link: {link}\n\n"
+            count += 1
+        return formatted if formatted else "ઈન્ટરનેટ પરથી કોઈ પરિણામ મળ્યું નથી."
     except Exception as e:
         return f"Search error: {e}"
 
@@ -106,7 +141,7 @@ with tab1:
                         web_data = live_web_search(prompt, max_results=6)
                         research_prompt = f"""
                         {base_context}
-                        નીચે ઈન્ટરનેટ પરથી મળેલો લાઈવ ડેટા છે:
+                        નીચે ઈન્ટરનેટ પરથી Google News RSS દ્વારા મળેલો લાઈવ ડેટા છે:
                         {web_data}
                         
                         આ લાઈવ ડેટાનું ઊંડું વિશ્લેષણ (Deep Analysis) કરીને ગુજરાતીમાં સચોટ રિપોર્ટ આપો.
@@ -140,9 +175,9 @@ with tab2:
                 upgrade_prompt = f"""
                 તું એક Self-Evolving AI Architect અને Security Auditor છે.
                 તારો વર્તમાન `app.py` કોડ:
-                ```python
+                
                 {current_code}
-                ```
+                
                 યુઝરનો અપગ્રેડ કમાન્ડ: {dev_cmd}
                 
                 કડક નિયમો:
@@ -152,7 +187,7 @@ with tab2:
                 4. કોઈ વધારાની વાત વગર માત્ર સંપૂર્ણ અપડેટેડ Python કોડ જ આપજે.
                 """
                 new_code = client.models.generate_content(model=MODEL, contents=upgrade_prompt).text
-                new_code = new_code.replace("```python", "").replace("```", "").strip()
+                new_code = new_code.replace("", "").replace("", "").strip()
 
                 st.session_state["new_code"] = new_code
                 st.session_state["file_sha"] = file_obj.sha
@@ -176,17 +211,17 @@ with tab2:
 # ================= TAB 3: 24/7 AI NEWS & EVOLUTION LAB =================
 with tab3:
     st.subheader("🌐 AI News Center & Self-Evolution Lab")
-    st.caption("ઈન્ટરનેટ પરથી તાજા AI વર્ઝન, નવા મોડેલ્સ અને અપગ્રેડના સમાચાર લાવીને તમારા AI માટે સૂચનાઓ આપશે.")
+    st.caption("Google News RSS દ્વારા તાજા 8 AI સમાચાર લાવીને તમારા AI માટે સૂચનાઓ આપશે.")
 
     if st.button("🔄 લાઈવ AI News અને નવા Upgrade ચેક કરો"):
-        with st.spinner("ઈન્ટરનેટ સ્કેન કરી રહ્યું છું..."):
-            raw_news = live_web_search("latest AI models news Gemini ChatGPT Claude open source AI agent 2026", max_results=6)
+        with st.spinner("ગૂગલ ન્યૂઝ આરએસએસ (Google News RSS) સ્કેન કરી રહ્યું છે..."):
+            raw_news = live_web_search("Artificial Intelligence AI models", max_results=8)
             news_prompt = f"""
-            નીચે ઈન્ટરનેટ પરથી મળેલા તાજા AI સમાચારનો ડેટા છે:
+            નીચે Google News RSS પરથી મળેલા તાજા AI સમાચારનો ડેટા છે:
             {raw_news}
             
             આ ડેટાના આધારે ગુજરાતીમાં બે ભાગમાં રિપોર્ટ આપો:
-            1. 📰 તાજા AI સમાચાર અને નવા વર્ઝન
+            1. 📰 તાજા AI સમાચાર અને નવા વર્ઝન (ટાઇટલ અને લિંક સાથે)
             2. 💡 મારા Self-Evolving AI માટે અપગ્રેડ સૂચના (આમાંથી કઈ નવી ટેકનોલોજી આપણે આપણા કોડમાં ઉમેરી શકીએ?)
             """
             news_report = client.models.generate_content(model=MODEL, contents=news_prompt).text
