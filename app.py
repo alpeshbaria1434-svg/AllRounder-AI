@@ -3,7 +3,7 @@ import json
 import os
 from PIL import Image
 from google import genai
-from github import Github
+from github import Github, GithubException
 import urllib.request
 import xml.etree.ElementTree as ET
 import urllib.parse
@@ -129,16 +129,86 @@ def live_web_search(query, max_results=5):
     except Exception as e:
         return f"Search error: {e}"
 
-# --- મેમરી અને ચેટ હિસ્ટ્રી સિસ્ટમ ---
+# --- Permanent GitHub Memory & Knowledge Graph System ---
 def load_memory():
+    default_memory = {"facts": [], "rules": [], "knowledge_graph": []}
+    if GITHUB_TOKEN and REPO_NAME:
+        try:
+            g = Github(GITHUB_TOKEN)
+            repo = g.get_repo(REPO_NAME)
+            file_obj = repo.get_contents(MEMORY_FILE)
+            content = file_obj.decoded_content.decode("utf-8")
+            mem = json.loads(content)
+            # Ensure keys exist
+            if "facts" not in mem: mem["facts"] = []
+            if "rules" not in mem: mem["rules"] = []
+            if "knowledge_graph" not in mem: mem["knowledge_graph"] = []
+            return mem
+        except GithubException:
+            # File might not exist yet on GitHub, fall back or try local
+            pass
+        except Exception:
+            pass
+            
     if os.path.exists(MEMORY_FILE):
-        with open(MEMORY_FILE, "r", encoding="utf-8") as f:
-            return json.load(f)
-    return {"facts": [], "rules": []}
+        try:
+            with open(MEMORY_FILE, "r", encoding="utf-8") as f:
+                mem = json.load(f)
+                if "facts" not in mem: mem["facts"] = []
+                if "rules" not in mem: mem["rules"] = []
+                if "knowledge_graph" not in mem: mem["knowledge_graph"] = []
+                return mem
+        except:
+            pass
+            
+    return default_memory
 
 def save_memory(mem):
+    # Save locally first
     with open(MEMORY_FILE, "w", encoding="utf-8") as f:
         json.dump(mem, f, ensure_ascii=False, indent=2)
+        
+    # Save permanently to GitHub if configured
+    if GITHUB_TOKEN and REPO_NAME:
+        try:
+            g = Github(GITHUB_TOKEN)
+            repo = g.get_repo(REPO_NAME)
+            json_str = json.dumps(mem, ensure_ascii=False, indent=2)
+            try:
+                file_obj = repo.get_contents(MEMORY_FILE)
+                repo.update_file(
+                    MEMORY_FILE,
+                    "Update Permanent AI Memory & Knowledge Graph",
+                    json_str,
+                    file_obj.sha
+                )
+            except GithubException:
+                repo.create_file(
+                    MEMORY_FILE,
+                    "Create Permanent AI Memory & Knowledge Graph",
+                    json_str
+                )
+        except Exception as e:
+            print(f"GitHub Memory Sync Error: {e}")
+
+def extract_knowledge_graph_relation(fact_text):
+    # Use Gemini to extract (Subject -> Relation -> Object)
+    try:
+        prompt = f"""
+        આ વાક્યમાંથી મુખ્ય સંબંધ (Subject, Relation, Object) શોધીને માત્ર JSON ફોર્મેટમાં જ આઉટપુટ આપો, બીજું કંઈ નહીં:
+        વાક્ય: "{fact_text}"
+        ફોર્મેટ: {{"subject": "...", "relation": "...", "object": "..."}}
+        જો સંબંધ ન મળે તો {"subject": "General", "relation": "is", "object": "fact"} આપવું.
+        """
+        res = client.models.generate_content(model=MODEL, contents=prompt).text.strip()
+        if res.startswith("```json"):
+            res = res[7:]
+        if res.endswith("```"):
+            res = res[:-3]
+        data = json.loads(res.strip())
+        return data
+    except:
+        return {"subject": "User Fact", "relation": "contains", "object": fact_text}
 
 def load_chat_histories():
     if os.path.exists(HISTORY_FILE):
@@ -175,7 +245,7 @@ col_top1, col_top2, col_top3 = st.columns([1, 4, 1])
 
 with col_top1:
     with st.popover("☰", use_container_width=True):
-        st.markdown("### 🧠 All-Rounder AI (v2.7)")
+        st.markdown("### 🧠 All-Rounder AI (v2.8)")
         st.markdown("---")
         
         # Navigation inside Popover Menu
@@ -183,10 +253,11 @@ with col_top1:
             "મેનુ પસંદ કરો:",
             [
                 "💬 Personal Chat",
+                "🧠 Memory & Knowledge Graph",
                 "🛠️ Developer & Upgrade",
                 "🌐 24/7 AI News"
             ],
-            index=["💬 Personal Chat", "🛠️ Developer & Upgrade", "🌐 24/7 AI News"].index(st.session_state.selected_tab)
+            index=["💬 Personal Chat", "🧠 Memory & Knowledge Graph", "🛠️ Developer & Upgrade", "🌐 24/7 AI News"].index(st.session_state.selected_tab)
         )
         if nav_choice != st.session_state.selected_tab:
             st.session_state.selected_tab = nav_choice
@@ -268,7 +339,7 @@ if selected_tab == "💬 Personal Chat":
         )
         uploaded_img = st.file_uploader("📷 Vision (ફોટો અપલોડ કરો)", type=["png", "jpg", "jpeg"])
         voice_enabled = st.checkbox("🔊 AI બોલીને જવાબ આપે (Text-to-Speech)", value=False)
-        audio_bytes_input = st.audio_input("🎤 બોલીને સવાલ પૂછો (Voice Input)")
+        audio_bytes_input = st.audio_input("🎤 બોલીને સવાલ પૂછੋ (Voice Input)")
     
     if 'audio_bytes_input' not in locals():
         audio_bytes_input = None
@@ -327,8 +398,13 @@ if selected_tab == "💬 Personal Chat":
             if active_prompt.startswith("યાદ રાખ:"):
                 fact = active_prompt.split(":", 1)[1].strip()
                 memory["facts"].append(fact)
+                
+                # Extract & add to Knowledge Graph
+                rel = extract_knowledge_graph_relation(fact)
+                memory["knowledge_graph"].append(rel)
+                
                 save_memory(memory)
-                final_ans = f"✅ મેં આ વાત મારી Long-Term Memory માં સેવ કરી લીધી છે: **{fact}**"
+                final_ans = f"✅ મેં આ વાત મારી Permanent GitHub Memory અને Knowledge Graph માં સેવ કરી લીધી છે: **{fact}**\n*(Relation: {rel.get('subject')} -> {rel.get('relation')} -> {rel.get('object')})*"
                 st.markdown(final_ans)
             else:
                 with st.spinner("વિચારી રહ્યું છું..."):
@@ -346,7 +422,7 @@ if selected_tab == "💬 Personal Chat":
                         except Exception as e:
                             st.warning(f"ઓડિયો પ્રોસેસ કરવામાં એરર: {e}")
 
-                    base_context = f"Memory (Facts): {memory['facts']}\nRules/Corrections: {memory['rules']}\nUser Question: {active_prompt}"
+                    base_context = f"Memory (Facts): {memory['facts']}\nKnowledge Graph: {memory['knowledge_graph']}\nRules/Corrections: {memory['rules']}\nUser Question: {active_prompt}"
 
                     if mode == "🏛️ AI Council (Top 5 AI Models + Master Judge)":
                         council_prompt = f"""
@@ -409,6 +485,58 @@ if selected_tab == "💬 Personal Chat":
             
         st.rerun()
 
+# ================= TAB 1.5: MEMORY & KNOWLEDGE GRAPH =================
+elif selected_tab == "🧠 Memory & Knowledge Graph":
+    st.subheader("🧠 Permanent GitHub Memory & Knowledge Graph Manager")
+    st.info("અહીં તમારી બધી સેવ થયેલી યાદો, નિયમો અને Knowledge Graph ના સંબંધો જોઈ શકાય છે અને કાઢી શકાય છે.")
+
+    tab_m1, tab_m2, tab_m3 = st.tabs(["💡 Facts", "📏 Rules", "🕸️ Knowledge Graph"])
+
+    with tab_m1:
+        st.markdown("### Long-Term Facts")
+        if not memory["facts"]:
+            st.info("કોઈ ફેક્ટ્સ સેવ નથી.")
+        for i, fact in enumerate(memory["facts"]):
+            col_f1, col_f2 = st.columns([5, 1])
+            with col_f1:
+                st.text(f"• {fact}")
+            with col_f2:
+                if st.button("🗑️ ડિલીટ", key=f"del_fact_{i}"):
+                    memory["facts"].pop(i)
+                    save_memory(memory)
+                    st.success("ફેક્ટ ડિલીટ થઈ ગયો!")
+                    st.rerun()
+
+    with tab_m2:
+        st.markdown("### Rules & Corrections")
+        if not memory["rules"]:
+            st.info("કોઈ નિયમો સેવ નથી.")
+        for i, rule in enumerate(memory["rules"]):
+            col_r1, col_r2 = st.columns([5, 1])
+            with col_r1:
+                st.text(f"• {rule}")
+            with col_r2:
+                if st.button("🗑️ ડિલીટ", key=f"del_rule_{i}"):
+                    memory["rules"].pop(i)
+                    save_memory(memory)
+                    st.success("નિયમ ડિલીટ થઈ ગયો!")
+                    st.rerun()
+
+    with tab_m3:
+        st.markdown("### Knowledge Graph (Subject -> Relation -> Object)")
+        if not memory["knowledge_graph"]:
+            st.info("કોઈ નોલેજ ગ્રાફ સંબંધો ઉપલબ્ધ નથી.")
+        for i, rel in enumerate(memory["knowledge_graph"]):
+            col_k1, col_k2 = st.columns([5, 1])
+            with col_k1:
+                st.markdown(f"**{rel.get('subject')}** ➔ *{rel.get('relation')}* ➔ **{rel.get('object')}**")
+            with col_k2:
+                if st.button("🗑️", key=f"del_kg_{i}"):
+                    memory["knowledge_graph"].pop(i)
+                    save_memory(memory)
+                    st.success("સંબંધ ડિલીટ થઈ ગયો!")
+                    st.rerun()
+
 # ================= TAB 2: DEVELOPER & SELF-UPGRADE CHAT =================
 elif selected_tab == "🛠️ Developer & Upgrade":
     st.subheader("🛠️ Developer Chat — કોડ અને Self-Improvement Engine")
@@ -436,7 +564,7 @@ elif selected_tab == "🛠️ Developer & Upgrade":
                 
                 કડક નિયમો:
                 1. MODEL નું નામ ક્યારેય બદલવું નહીં — MODEL હંમેશા "gemini-3.5-flash-lite" જ રાખવું.
-                2. જૂના કોઈ પણ ફીચર તૂટવા ન જોઈએ (દા.ત. AI Council, Memory, Chat History, Top Bar, Search, Voice, Rollback).
+                2. જૂના કોઈ પણ ફીચર તૂટવા ન જોઈએ (દા.ત. AI Council, Permanent GitHub Memory, Knowledge Graph, Chat History, Top Bar, Search, Voice, Rollback).
                 3. કોડ સુરક્ષિત (Security Audited) અને એરર વગરનો હોવો જોઈએ.
                 4. કોઈ વધારાની વાત વગર માત્ર સંપૂર્ણ અપડેટેડ Python કોડ જ આપજે. 
                 5. મોડેલ રિસ્પોન્સમાં ક્યારેય ```python કે ``` માર્કડાઉન ટેગ્સ ન હોવા જોઈએ જેથી SyntaxError ન થાય. સીધો જ શુદ્ધ પાયથોન કોડ શરૂ થવો જોઈએ.
