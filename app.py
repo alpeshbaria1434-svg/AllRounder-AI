@@ -1,3 +1,4 @@
+```python
 import streamlit as st
 import json
 import os
@@ -6,10 +7,11 @@ from google import genai
 from github import Github
 import urllib.request
 import xml.etree.ElementTree as ET
+import urllib.parse
 
 # પેજ સેટિંગ
 st.set_page_config(page_title="My Self-Evolving AI", page_icon="🧠", layout="wide")
-st.title("🧠 My Self-Evolving All-Rounder AI (v2.2)")
+st.title("🧠 My Self-Evolving All-Rounder AI (v2.3)")
 
 # API Keys (Streamlit Secrets માંથી)
 GEMINI_API_KEY = st.secrets["GEMINI_API_KEY"]
@@ -94,7 +96,12 @@ with tab1:
     with col1:
         mode = st.selectbox(
             "મોડ પસંદ કરો:",
-            ["⚡ Fast All-Rounder", "🏛️ AI Council (Deep Thinking + Multi-Agent)", "🔍 Live Internet Deep Research"]
+            [
+                "⚡ Fast All-Rounder", 
+                "🏛️ AI Council (Top 5 AI Models + Master Judge)", 
+                "🧠 Deep Thinking Engine",
+                "🔍 Live Internet Deep Research"
+            ]
         )
     with col2:
         uploaded_img = st.file_uploader("📷 Vision (ફોટો અપલોડ કરો)", type=["png", "jpg", "jpeg"])
@@ -102,9 +109,29 @@ with tab1:
     if "messages" not in st.session_state:
         st.session_state.messages = []
 
-    for msg in st.session_state.messages:
+    for idx, msg in enumerate(st.session_state.messages):
         with st.chat_message(msg["role"]):
             st.markdown(msg["content"])
+            
+            # Feedback Learning for Assistant messages
+            if msg["role"] == "assistant":
+                feedback_key = f"feedback_{idx}"
+                col_fb1, col_fb2 = st.columns([1, 10])
+                with col_fb1:
+                    if st.button("👍", key=f"thumb_up_{idx}" ):
+                        st.success("આભાર! પ્રતિક્રિયા નોંધાઈ ગઈ.")
+                with col_fb2:
+                    if st.button("👎", key=f"thumb_down_{idx}"):
+                        st.session_state[f"bad_resp_{idx}"] = True
+                
+                if st.session_state.get(f"bad_resp_{idx}", False):
+                    correction_input = st.text_input("આ જવાબમાં શું ભૂલ હતી તે જણાવો જેથી હું ભવિષ્યમાં સુધારી શકું:", key=f"correction_{idx}")
+                    if st.button("સુધારો સેવ કરો", key=f"save_corr_{idx}"):
+                        if correction_input:
+                            memory["rules"].append(correction_input)
+                            save_memory(memory)
+                            st.success("✅ આ નિયમ/સુધારો મારી મેમરી (rules) માં સેવ થઈ ગયો છે!")
+                            st.session_state[f"bad_resp_{idx}"] = False
 
     if prompt := st.chat_input("સવાલ પૂછો (અથવા 'યાદ રાખ: ...' લખો)..."):
         st.session_state.messages.append({"role": "user", "content": prompt})
@@ -126,15 +153,23 @@ with tab1:
                     if uploaded_img:
                         contents.append(Image.open(uploaded_img))
                     
-                    base_context = f"Memory: {memory['facts']}\nRules: {memory['rules']}\nUser Question: {prompt}"
+                    base_context = f"Memory (Facts): {memory['facts']}\nRules/Corrections: {memory['rules']}\nUser Question: {prompt}"
 
-                    if mode == "🏛️ AI Council (Deep Thinking + Multi-Agent)":
+                    if mode == "🏛️ AI Council (Top 5 AI Models + Master Judge)":
                         council_prompt = f"""
                         {base_context}
-                        આ સવાલનો જવાબ ૩ એક્સપર્ટ (Researcher, Programmer, Gaming/Deep Analyst) ના દ્રષ્ટિકોણથી વિચારો.
-                        અંતે 'Master Judge' બનીને બધાનો નિચોડ કાઢીને સૌથી સચોટ, ઊંડો અને સ્પષ્ટ ફાઈનલ જવાબ આપો.
+                        આ સવાલ પર ટોપ 5 AI મોડેલ્સ (Gemini, ChatGPT, Claude, Grok, DeepSeek) ની અલગ-અલગ વિચારવાની સ્ટાઈલ પ્રમાણે દરેકના ટૂંકા મંતવ્યો આપો.
+                        અંતે '👑 Master Judge (All-Rounder AI)' બનીને પાંચેયનો નિચોડ કાઢીને સૌથી શ્રેષ્ઠ ફાઈનલ જવાબ આપો.
                         """
                         contents.append(council_prompt)
+                        final_ans = client.models.generate_content(model=MODEL, contents=contents).text
+
+                    elif mode == "🧠 Deep Thinking Engine":
+                        deep_prompt = f"""
+                        {base_context}
+                        આ એક મુશ્કેલ પ્રશ્ન છે. તેને નાના ભાગોમાં વહેંચીને સ્ટેપ-બાય-સ્ટેપ ઊંડો અને તાર્કિક ઉકેલ (Deep Thinking & Step-by-Step Analysis) પ્રદાન કરો.
+                        """
+                        contents.append(deep_prompt)
                         final_ans = client.models.generate_content(model=MODEL, contents=contents).text
 
                     elif mode == "🔍 Live Internet Deep Research":
@@ -154,6 +189,7 @@ with tab1:
 
                     st.markdown(final_ans)
         st.session_state.messages.append({"role": "assistant", "content": final_ans})
+        st.rerun()
 
 # ================= TAB 2: DEVELOPER & SELF-UPGRADE CHAT =================
 with tab2:
@@ -184,10 +220,16 @@ with tab2:
                 1. MODEL નું નામ ક્યારેય બદલવું નહીં — MODEL હંમેશા "gemini-3.5-flash-lite" જ રાખવું.
                 2. જૂના કોઈ પણ ફીચર તૂટવા ન જોઈએ.
                 3. કોડ સુરક્ષિત (Security Audited) અને એરર વગરનો હોવો જોઈએ.
-                4. કોઈ વધારાની વાત વગર માત્ર સંપૂર્ણ અપડેટેડ Python કોડ જ આપજે.
+                4. કોઈ વધારાની વાત વગર માત્ર સંપૂર્ણ અપડેટેડ Python કોડ જ આપજે (markdown formatting ```python અને ``` વગર અથવા તેની સાથે પણ ચાલે, પણ માત્ર વેલિડ કોડ આપવો).
                 """
                 new_code = client.models.generate_content(model=MODEL, contents=upgrade_prompt).text
-                new_code = new_code.replace("", "").replace("", "").strip()
+                
+                # Clean markdown tags if any returned
+                if new_code.startswith("```python"):
+                    new_code = new_code[9:]
+                if new_code.endswith("```"):
+                    new_code = new_code[:-3]
+                new_code = new_code.strip()
 
                 st.session_state["new_code"] = new_code
                 st.session_state["file_sha"] = file_obj.sha
@@ -226,3 +268,4 @@ with tab3:
             """
             news_report = client.models.generate_content(model=MODEL, contents=news_prompt).text
             st.markdown(news_report)
+```
