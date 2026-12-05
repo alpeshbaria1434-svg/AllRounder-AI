@@ -1,0 +1,179 @@
+import streamlit as st
+import json
+import os
+from PIL import Image
+from google import genai
+from google.genai import types
+from github import Github
+
+# પેજ સેટિંગ
+st.set_page_config(page_title="My Self-Evolving AI", page_icon="🧠", layout="wide")
+st.title("🧠 My Self-Evolving All-Rounder AI (v2.0)")
+
+# API Keys (Streamlit Secrets માંથી)
+GEMINI_API_KEY = st.secrets["GEMINI_API_KEY"]
+GITHUB_TOKEN = st.secrets.get("GITHUB_TOKEN", "")
+REPO_NAME = st.secrets.get("REPO_NAME", "")
+
+client = genai.Client(api_key=GEMINI_API_KEY)
+MODEL = "gemini-2.5-flash"
+MEMORY_FILE = "ai_memory.json"
+
+# --- મેમરી સિસ્ટમ (Long-Term Memory) ---
+def load_memory():
+    if os.path.exists(MEMORY_FILE):
+        with open(MEMORY_FILE, "r", encoding="utf-8") as f:
+            return json.load(f)
+    return {"facts": [], "rules": []}
+
+def save_memory(mem):
+    with open(MEMORY_FILE, "w", encoding="utf-8") as f:
+        json.dump(mem, f, ensure_ascii=False, indent=2)
+
+memory = load_memory()
+
+# --- ૩ મુખ્ય વિભાગો (Tabs) ---
+tab1, tab2, tab3 = st.tabs([
+    "💬 Personal Chat + AI Council",
+    "🛠️ Developer & Self-Upgrade Chat",
+    "🌐 24/7 AI News & Evolution Lab"
+])
+
+# ================= TAB 1: PERSONAL CHAT + AI COUNCIL + VISION =================
+with tab1:
+    col1, col2 = st.columns([2, 1])
+    with col1:
+        mode = st.selectbox(
+            "મોડ પસંદ કરો:",
+            ["⚡ Fast All-Rounder", "🏛️ AI Council (Deep Thinking + Multi-Agent)", "🔍 Live Internet Deep Research"]
+        )
+    with col2:
+        uploaded_img = st.file_uploader("📷 Vision (ફોટો અપલોડ કરો)", type=["png", "jpg", "jpeg"])
+
+    if "messages" not in st.session_state:
+        st.session_state.messages = []
+
+    for msg in st.session_state.messages:
+        with st.chat_message(msg["role"]):
+            st.markdown(msg["content"])
+
+    if prompt := st.chat_input("સવાલ પૂછો (અથવા 'યાદ રાખ: ...' લખો)..."):
+        st.session_state.messages.append({"role": "user", "content": prompt})
+        with st.chat_message("user"):
+            st.markdown(prompt)
+            if uploaded_img:
+                st.image(uploaded_img, width=250)
+
+        with st.chat_message("assistant"):
+            if prompt.startswith("યાદ રાખ:"):
+                fact = prompt.split(":", 1)[1].strip()
+                memory["facts"].append(fact)
+                save_memory(memory)
+                final_ans = f"✅ મેં આ વાત મારી Long-Term Memory માં સેવ કરી લીધી છે: **{fact}**"
+                st.markdown(final_ans)
+            else:
+                with st.spinner("વિચારી રહ્યું છું..."):
+                    contents = []
+                    if uploaded_img:
+                        contents.append(Image.open(uploaded_img))
+                    
+                    base_context = f"Memory: {memory['facts']}\nRules: {memory['rules']}\nUser Question: {prompt}"
+
+                    if mode == "🏛️ AI Council (Deep Thinking + Multi-Agent)":
+                        council_prompt = f"""
+                        {base_context}
+                        આ સવાલનો જવાબ ૩ એક્સપર્ટ (Researcher, Programmer, Gaming/Deep Analyst) ના દ્રષ્ટિકોણથી વિચારો.
+                        અંતે 'Master Judge' બનીને બધાનો નિચોડ કાઢીને સૌથી સચોટ, ઊંડો અને સ્પષ્ટ ફાઈનલ જવાબ આપો.
+                        """
+                        contents.append(council_prompt)
+                        final_ans = client.models.generate_content(model=MODEL, contents=contents).text
+
+                    elif mode == "🔍 Live Internet Deep Research":
+                        contents.append(f"{base_context}\nઈન્ટરનેટ પર લાઈવ સર્ચ કરીને આ વિષય પર ઊંડો Deep Research Report આપો.")
+                        final_ans = client.models.generate_content(
+                            model=MODEL,
+                            contents=contents,
+                            config=types.GenerateContentConfig(
+                                tools=[types.Tool(google_search=types.GoogleSearch())]
+                            )
+                        ).text
+                    else:
+                        contents.append(base_context)
+                        final_ans = client.models.generate_content(model=MODEL, contents=contents).text
+
+                    st.markdown(final_ans)
+        st.session_state.messages.append({"role": "assistant", "content": final_ans})
+
+# ================= TAB 2: DEVELOPER & SELF-UPGRADE CHAT =================
+with tab2:
+    st.subheader("🛠️ Developer Chat — કોડ અને Self-Improvement Engine")
+    st.info("અહીં તમે જે કમાન્ડ આપશો, AI પોતાનો `app.py` કોડ વાંચશે, Security Check કરશે અને નવો અપગ્રેડેડ કોડ બનાવશે.")
+
+    dev_cmd = st.text_area("અપગ્રેડ કમાન્ડ લખો:", placeholder="દા.ત. ચેટમાં વોઈસ ફીચર ઉમેર અથવા ડાર્ક મોડ બટન મૂક...")
+
+    if st.button("🚀 કોડ એનાલિસિસ અને અપગ્રેડ તૈયાર કરો"):
+        if not GITHUB_TOKEN or not REPO_NAME:
+            st.warning("⚠️ પહેલા Streamlit Secrets માં GITHUB_TOKEN અને REPO_NAME સેટ કરો.")
+        elif dev_cmd:
+            with st.spinner("AI પોતાનો કોડ વાંચી રહ્યું છે અને Security Audit કરી રહ્યું છે..."):
+                g = Github(GITHUB_TOKEN)
+                repo = g.get_repo(REPO_NAME)
+                file_obj = repo.get_contents("app.py")
+                current_code = file_obj.decoded_content.decode("utf-8")
+
+                upgrade_prompt = f"""
+                તું એક Self-Evolving AI Architect અને Security Auditor છે.
+                તારો વર્તમાન `app.py` કોડ:
+                ```python
+                {current_code}
+                ```
+                યુઝરનો અપગ્રેડ કમાન્ડ: {dev_cmd}
+                
+                નિયમો:
+                1. જૂના કોઈ પણ ફીચર તૂટવા ન જોઈએ.
+                2. કોડ સુરક્ષિત (Security Audited) અને એરર વગરનો હોવો જોઈએ.
+                3. કોઈ વધારાની વાત વગર માત્ર સંપૂર્ણ અપડેટેડ Python કોડ જ આપજે.
+                """
+                new_code = client.models.generate_content(model=MODEL, contents=upgrade_prompt).text
+                new_code = new_code.replace("```python", "").replace("```", "").strip()
+
+                st.session_state["new_code"] = new_code
+                st.session_state["file_sha"] = file_obj.sha
+                st.success("✅ નવો કોડ તૈયાર છે! નીચે ચેક કરીને Approve કરો.")
+
+    if "new_code" in st.session_state:
+        st.code(st.session_state["new_code"], language="python")
+        if st.button("✅ Approve & Live Upgrade AI"):
+            g = Github(GITHUB_TOKEN)
+            repo = g.get_repo(REPO_NAME)
+            repo.update_file(
+                "app.py",
+                f"Self-Upgrade: {dev_cmd[:40]}",
+                st.session_state["new_code"],
+                st.session_state["file_sha"]
+            )
+            st.balloons()
+            st.success("🎉 AI અપગ્રેડ થઈ ગયું! GitHub પર નવું વર્ઝન સેવ થયું છે અને ૩૦ સેકન્ડમાં વેબસાઈટ અપડેટ થશે.")
+            del st.session_state["new_code"]
+
+# ================= TAB 3: 24/7 AI NEWS & EVOLUTION LAB =================
+with tab3:
+    st.subheader("🌐 AI News Center & Self-Evolution Lab")
+    st.caption("ઈન્ટરનેટ પરથી તાજા AI વર્ઝન, નવા મોડેલ્સ અને અપગ્રેડના સમાચાર લાવીને તમારા AI માટે સૂચનાઓ આપશે.")
+
+    if st.button("🔄 લાઈવ AI News અને નવા Upgrade ચેક કરો"):
+        with st.spinner("ઈન્ટરનેટ સ્કેન કરી રહ્યું છું..."):
+            news_prompt = """
+            ઈન્ટરનેટ પર આજના સૌથી તાજા AI સમાચાર (Gemini, ChatGPT, Claude, Open-Source AI models, new AI agent tools) શોધો.
+            ગુજરાતીમાં બે ભાગમાં રિપોર્ટ આપો:
+            1. 📰 તાજા AI સમાચાર અને નવા વર્ઝન
+            2. 💡 મારા Self-Evolving AI માટે અપગ્રેડ સૂચના (આમાંથી કઈ નવી ટેકનોલોજી આપણે આપણા કોડમાં ઉમેરી શકીએ?)
+            """
+            news_report = client.models.generate_content(
+                model=MODEL,
+                contents=news_prompt,
+                config=types.GenerateContentConfig(
+                    tools=[types.Tool(google_search=types.GoogleSearch())]
+                )
+            ).text
+            st.markdown(news_report)
