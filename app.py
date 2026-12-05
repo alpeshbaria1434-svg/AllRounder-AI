@@ -7,10 +7,12 @@ from github import Github
 import urllib.request
 import xml.etree.ElementTree as ET
 import urllib.parse
+from gtts import gTTS
+import io
 
 # પેજ સેટિંગ
 st.set_page_config(page_title="My Self-Evolving AI", page_icon="🧠", layout="wide")
-st.title("🧠 My Self-Evolving All-Rounder AI (v2.3)")
+st.title("🧠 My Self-Evolving All-Rounder AI (v2.4)")
 
 # API Keys (Streamlit Secrets માંથી)
 GEMINI_API_KEY = st.secrets["GEMINI_API_KEY"]
@@ -89,7 +91,7 @@ tab1, tab2, tab3 = st.tabs([
     "🌐 24/7 AI News & Evolution Lab"
 ])
 
-# ================= TAB 1: PERSONAL CHAT + AI COUNCIL + VISION =================
+# ================= TAB 1: PERSONAL CHAT + AI COUNCIL + VISION + VOICE =================
 with tab1:
     col1, col2 = st.columns([2, 1])
     with col1:
@@ -104,6 +106,10 @@ with tab1:
         )
     with col2:
         uploaded_img = st.file_uploader("📷 Vision (ફોટો અપલોડ કરો)", type=["png", "jpg", "jpeg"])
+    
+    # Voice Intelligence Options
+    voice_enabled = st.checkbox("🔊 AI બોલીને જવાબ આપે (Text-to-Speech)", value=False)
+    audio_bytes_input = st.audio_input("🎤 બોલીને સવાલ પૂછો (Voice Input)")
 
     if "messages" not in st.session_state:
         st.session_state.messages = []
@@ -132,16 +138,30 @@ with tab1:
                             st.success("✅ આ નિયમ/સુધારો મારી મેમરી (rules) માં સેવ થઈ ગયો છે!")
                             st.session_state[f"bad_resp_{idx}"] = False
 
-    if prompt := st.chat_input("સવાલ પૂછો (અથવા 'યાદ રાખ: ...' લખો)..."):
-        st.session_state.messages.append({"role": "user", "content": prompt})
+    # Check for text prompt or audio input
+    prompt = st.chat_input("સવાલ પૂછો (અથવા 'યાદ રાખ: ...' લખો)...")
+    
+    active_prompt = None
+    is_audio_prompt = False
+
+    if prompt:
+        active_prompt = prompt
+    elif audio_bytes_input:
+        active_prompt = "ઓડિયો દ્વારા પૂછવામાં આવેલો સવાલ."
+        is_audio_prompt = True
+
+    if active_prompt:
+        st.session_state.messages.append({"role": "user", "content": active_prompt})
         with st.chat_message("user"):
-            st.markdown(prompt)
+            st.markdown(active_prompt)
             if uploaded_img:
                 st.image(uploaded_img, width=250)
+            if is_audio_prompt:
+                st.audio(audio_bytes_input)
 
         with st.chat_message("assistant"):
-            if prompt.startswith("યાદ રાખ:"):
-                fact = prompt.split(":", 1)[1].strip()
+            if active_prompt.startswith("યાદ રાખ:"):
+                fact = active_prompt.split(":", 1)[1].strip()
                 memory["facts"].append(fact)
                 save_memory(memory)
                 final_ans = f"✅ મેં આ વાત મારી Long-Term Memory માં સેવ કરી લીધી છે: **{fact}**"
@@ -152,7 +172,17 @@ with tab1:
                     if uploaded_img:
                         contents.append(Image.open(uploaded_img))
                     
-                    base_context = f"Memory (Facts): {memory['facts']}\nRules/Corrections: {memory['rules']}\nUser Question: {prompt}"
+                    if is_audio_prompt and audio_bytes_input:
+                        try:
+                            audio_part = genai.types.Part.from_bytes(
+                                data=audio_bytes_input.getvalue(),
+                                mime_type="audio/wav"
+                            )
+                            contents.append(audio_part)
+                        except Exception as e:
+                            st.warning(f"অડિયો ప్రాਸెస్ చేయడంలో ఎర్రర్: {e}")
+
+                    base_context = f"Memory (Facts): {memory['facts']}\nRules/Corrections: {memory['rules']}\nUser Question: {active_prompt}"
 
                     if mode == "🏛️ AI Council (Top 5 AI Models + Master Judge)":
                         council_prompt = f"""
@@ -172,7 +202,7 @@ with tab1:
                         final_ans = client.models.generate_content(model=MODEL, contents=contents).text
 
                     elif mode == "🔍 Live Internet Deep Research":
-                        web_data = live_web_search(prompt, max_results=6)
+                        web_data = live_web_search(active_prompt, max_results=6)
                         research_prompt = f"""
                         {base_context}
                         નીચે ઈન્ટરનેટ પરથી Google News RSS દ્વારા મળેલો લાઈવ ડેટા છે:
@@ -187,6 +217,26 @@ with tab1:
                         final_ans = client.models.generate_content(model=MODEL, contents=contents).text
 
                     st.markdown(final_ans)
+
+                    # Voice Output Handling
+                    if voice_enabled:
+                        try:
+                            tts = gTTS(text=final_ans, lang='gu', slow=False)
+                            fp = io.BytesIO()
+                            tts.write_to_fp(fp)
+                            fp.seek(0)
+                            st.audio(fp, format='audio/mp3')
+                        except Exception as e:
+                            # Fallback to English if Gujarati TTS fails or encounters issues
+                            try:
+                                tts = gTTS(text=final_ans, lang='en', slow=False)
+                                fp = io.BytesIO()
+                                tts.write_to_fp(fp)
+                                fp.seek(0)
+                                st.audio(fp, format='audio/mp3')
+                            except Exception as inner_e:
+                                st.error(f"TTS Error: {inner_e}")
+
         st.session_state.messages.append({"role": "assistant", "content": final_ans})
         st.rerun()
 
@@ -219,15 +269,21 @@ with tab2:
                 1. MODEL નું નામ ક્યારેય બદલવું નહીં — MODEL હંમેશા "gemini-3.5-flash-lite" જ રાખવું.
                 2. જૂના કોઈ પણ ફીચર તૂટવા ન જોઈએ.
                 3. કોડ સુરક્ષિત (Security Audited) અને એરર વગરનો હોવો જોઈએ.
-                4. કોઈ વધારાની વાત વગર માત્ર સંપૂર્ણ અપડેટેડ Python કોડ જ આપજે (markdown formatting ```python અને ``` વગર અથવા તેની સાથે પણ ચાલે, પણ માત્ર વેલિડ કોડ આપવો).
+                4. કોઈ વધારાની વાત વગર માત્ર સંપૂર્ણ અપડેટેડ Python કોડ જ આપજે. 
+                5. જો મોડેલ રિસ્પોન્સમાં ```python અને ``` માર્કડાઉન ટેગ્સ આવે, તો તેને સંપૂર્ણપણે સાફ કરીને માત્ર શુદ્ધ પાયથોન કોડ જ આપજે જેથી SyntaxError ન થાય.
                 """
                 new_code = client.models.generate_content(model=MODEL, contents=upgrade_prompt).text
                 
-                # Clean markdown tags if any returned
+                # Strict code cleaning to avoid markdown and syntax errors
+                new_code = new_code.strip()
                 if new_code.startswith("```python"):
                     new_code = new_code[9:]
+                elif new_code.startswith("```"):
+                    new_code = new_code[3:]
+                
                 if new_code.endswith("```"):
                     new_code = new_code[:-3]
+                
                 new_code = new_code.strip()
 
                 st.session_state["new_code"] = new_code
