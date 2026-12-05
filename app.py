@@ -1,4 +1,3 @@
-```python
 import streamlit as st
 import json
 import os
@@ -268,4 +267,3 @@ with tab3:
             """
             news_report = client.models.generate_content(model=MODEL, contents=news_prompt).text
             st.markdown(news_report)
-```
