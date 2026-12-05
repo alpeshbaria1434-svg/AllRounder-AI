@@ -12,7 +12,46 @@ import io
 
 # પેજ સેટિંગ
 st.set_page_config(page_title="My Self-Evolving AI", page_icon="🧠", layout="wide")
-st.title("🧠 My Self-Evolving All-Rounder AI (v2.5)")
+
+# --- Custom CSS for Gemini-like Clean UI, Scroll Fix, and Hide Default Streamlit Elements ---
+st.markdown("""
+    <style>
+        /* Overscroll fix to prevent accidental page refresh/bounce on mobile */
+        html, body, .stApp, [data-testid="stAppViewContainer"], [data-testid="stMain"] {
+            overscroll-behavior-y: contain !important;
+            overscroll-behavior: none !important;
+        }
+
+        /* Hide Streamlit Header, Footer, and Hamburger Menu */
+        #MainMenu {visibility: hidden;}
+        footer {visibility: hidden;}
+        header {visibility: hidden;}
+        
+        /* Custom Styling for Gemini-like Look */
+        .main-title-container {
+            text-align: center;
+            padding: 40px 20px 20px 20px;
+        }
+        .main-title {
+            font-size: 2.5rem;
+            font-weight: 700;
+            background: linear-gradient(90deg, #4285F4, #9B51E0, #EA4335);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+        .sub-title {
+            color: #777;
+            font-size: 1.1rem;
+        }
+
+        /* Rounded Chat Bubbles & Input styling */
+        [data-testid="stChatMessage"] {
+            border-radius: 15px;
+            padding: 10px;
+            margin-bottom: 10px;
+        }
+    </style>
+""", unsafe_allow_html=True)
 
 # API Keys (Streamlit Secrets માંથી)
 GEMINI_API_KEY = st.secrets["GEMINI_API_KEY"]
@@ -26,7 +65,6 @@ MEMORY_FILE = "ai_memory.json"
 # --- ફ્રી લાઈવ ઈન્ટરનેટ સર્ચ (Google News RSS & Fallback Web Search) ---
 def live_web_search(query, max_results=5):
     try:
-        # જો કમાન્ડમાં AI News સંબંધિત હોય તો Google News RSS નો સીધો ઉપયોગ કરો
         if "AI" in query or "news" in query or "models" in query or "ChatGPT" in query:
             rss_url = "https://news.google.com/rss/search?q=Artificial+Intelligence+AI+models&hl=en-IN&gl=IN&ceid=IN:en"
             req = urllib.request.Request(
@@ -51,7 +89,6 @@ def live_web_search(query, max_results=5):
             if formatted:
                 return formatted
 
-        # સામાન્ય સર્ચ માટે DuckDuckGo અથવા અન્ય પબ્લિક RSS ફૉલબૅક
         fallback_url = f"https://news.google.com/rss/search?q={urllib.parse.quote(query)}&hl=en-IN&gl=IN&ceid=IN:en"
         req = urllib.request.Request(fallback_url, headers={'User-Agent': 'Mozilla/5.0'})
         with urllib.request.urlopen(req, timeout=10) as response:
@@ -84,17 +121,38 @@ def save_memory(mem):
 
 memory = load_memory()
 
-# --- ૩ મુખ્ય વિભાગો (Tabs) ---
-tab1, tab2, tab3 = st.tabs([
-    "💬 Personal Chat + AI Council",
-    "🛠️ Developer & Self-Upgrade Chat",
-    "🌐 24/7 AI News & Evolution Lab"
-])
+# --- SIDEBAR: Gemini Style Navigation ---
+with st.sidebar:
+    st.markdown("### 🧠 Gemini All-Rounder (v2.6)")
+    st.markdown("---")
+    selected_tab = st.radio(
+        "મેનુ પસંદ કરો:",
+        [
+            "💬 Personal Chat",
+            "🛠️ Developer & Upgrade",
+            "🌐 24/7 AI News"
+        ]
+    )
+    st.markdown("---")
+    st.caption("Secured & Self-Evolving AI System")
 
 # ================= TAB 1: PERSONAL CHAT + AI COUNCIL + VISION + VOICE =================
-with tab1:
-    col1, col2 = st.columns([2, 1])
-    with col1:
+if selected_tab == "💬 Personal Chat":
+    
+    if "messages" not in st.session_state:
+        st.session_state.messages = []
+
+    # Gemini-style Welcome Screen if chat is empty
+    if len(st.session_state.messages) == 0:
+        st.markdown("""
+            <div class="main-title-container">
+                <div class="main-title">નમસ્તે અલ્પેશ, આજે હું તમને શું મદદ કરી શકું?</div>
+                <div class="sub-title">તમારા પ્રશ્નો પૂછો, AI Council થી ચર્ચા કરો અથવા ફોટો/ઓડિયો શેર કરો.</div>
+            </div>
+        """, unsafe_allow_html=True)
+
+    # Expander for Advanced Tools (Mode, Photo, Voice) to keep main screen clean
+    with st.expander("➕ ટૂલ્સ (Mode / Photo / Voice Settings)", expanded=False):
         mode = st.selectbox(
             "મોડ પસંદ કરો:",
             [
@@ -104,21 +162,15 @@ with tab1:
                 "🔍 Live Internet Deep Research"
             ]
         )
-    with col2:
         uploaded_img = st.file_uploader("📷 Vision (ફોટો અપલોડ કરો)", type=["png", "jpg", "jpeg"])
-    
-    # Voice Intelligence Options
-    voice_enabled = st.checkbox("🔊 AI બોલીને જવાબ આપે (Text-to-Speech)", value=False)
-    audio_bytes_input = st.audio_input("🎤 બોલીને સવાલ પૂછો (Voice Input)")
+        voice_enabled = st.checkbox("🔊 AI બોલીને જવાબ આપે (Text-to-Speech)", value=False)
 
-    if "messages" not in st.session_state:
-        st.session_state.messages = []
+    audio_bytes_input = st.audio_input("🎤 બોલીને સવાલ પૂછો (Voice Input)")
 
     for idx, msg in enumerate(st.session_state.messages):
         with st.chat_message(msg["role"]):
             st.markdown(msg["content"])
             
-            # Feedback Learning for Assistant messages
             if msg["role"] == "assistant":
                 col_fb1, col_fb2 = st.columns([1, 10])
                 with col_fb1:
@@ -137,7 +189,6 @@ with tab1:
                             st.success("✅ આ નિયમ/સુધારો મારી મેમરી (rules) માં સેવ થઈ ગયો છે!")
                             st.session_state[f"bad_resp_{idx}"] = False
 
-    # Check for text prompt or audio input
     prompt = st.chat_input("સવાલ પૂછો (અથવા 'યાદ રાખ: ...' લખો)...")
     
     active_prompt = None
@@ -153,7 +204,7 @@ with tab1:
         st.session_state.messages.append({"role": "user", "content": active_prompt})
         with st.chat_message("user"):
             st.markdown(active_prompt)
-            if uploaded_img:
+            if 'uploaded_img' in locals() and uploaded_img:
                 st.image(uploaded_img, width=250)
             if is_audio_prompt:
                 st.audio(audio_bytes_input)
@@ -168,7 +219,7 @@ with tab1:
             else:
                 with st.spinner("વિચારી રહ્યું છું..."):
                     contents = []
-                    if uploaded_img:
+                    if 'uploaded_img' in locals() and uploaded_img:
                         contents.append(Image.open(uploaded_img))
                     
                     if is_audio_prompt and audio_bytes_input:
@@ -217,8 +268,7 @@ with tab1:
 
                     st.markdown(final_ans)
 
-                    # Voice Output Handling
-                    if voice_enabled:
+                    if 'voice_enabled' in locals() and voice_enabled:
                         try:
                             tts = gTTS(text=final_ans, lang='gu', slow=False)
                             fp = io.BytesIO()
@@ -239,7 +289,7 @@ with tab1:
         st.rerun()
 
 # ================= TAB 2: DEVELOPER & SELF-UPGRADE CHAT =================
-with tab2:
+elif selected_tab == "🛠️ Developer & Upgrade":
     st.subheader("🛠️ Developer Chat — કોડ અને Self-Improvement Engine")
     st.info("અહીં તમે જે કમાન્ડ આપશો, AI પોતાનો `app.py` કોડ વાંચશે, Security Check કરશે અને નવો અપગ્રેડેડ કોડ બનાવશે.")
 
@@ -272,7 +322,6 @@ with tab2:
                 """
                 new_code = client.models.generate_content(model=MODEL, contents=upgrade_prompt).text
                 
-                # Strict code cleaning to avoid markdown and syntax errors
                 new_code = new_code.strip()
                 if new_code.startswith("```python"):
                     new_code = new_code[9:]
@@ -287,7 +336,6 @@ with tab2:
                 st.session_state["new_code"] = new_code
                 st.session_state["file_sha"] = file_obj.sha
 
-                # Self Security Audit Analysis
                 with st.spinner("🛡️ Self Security Audit ચાલુ છે..."):
                     audit_prompt = f"""
                     આ નવા પાયથોન કોડનું સુરક્ષા પરીક્ષણ (Security Audit) કરો:
@@ -325,7 +373,6 @@ with tab2:
             if "audit_report" in st.session_state:
                 del st.session_state["audit_report"]
 
-    # --- Version Control & Rollback Section ---
     st.markdown("---")
     st.subheader("🕒 Version History & Rollback")
     if GITHUB_TOKEN and REPO_NAME:
@@ -370,7 +417,7 @@ with tab2:
         st.info("વર્ઝન હિસ્ટ્રી જોવા માટે GitHub Secrets સેટ હોવા જરૂરી છે.")
 
 # ================= TAB 3: 24/7 AI NEWS & EVOLUTION LAB =================
-with tab3:
+elif selected_tab == "🌐 24/7 AI News":
     st.subheader("🌐 AI News Center & Self-Evolution Lab")
     st.caption("Google News RSS દ્વારા તાજા 8 AI સમાચાર લાવીને તમારા AI માટે સૂચનાઓ આપશે.")
 
