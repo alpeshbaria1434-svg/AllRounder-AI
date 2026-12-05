@@ -3,12 +3,12 @@ import json
 import os
 from PIL import Image
 from google import genai
-from google.genai import types
 from github import Github
+from duckduckgo_search import DDGS
 
 # પેજ સેટિંગ
 st.set_page_config(page_title="My Self-Evolving AI", page_icon="🧠", layout="wide")
-st.title("🧠 My Self-Evolving All-Rounder AI (v2.0)")
+st.title("🧠 My Self-Evolving All-Rounder AI (v2.1)")
 
 # API Keys (Streamlit Secrets માંથી)
 GEMINI_API_KEY = st.secrets["GEMINI_API_KEY"]
@@ -18,6 +18,20 @@ REPO_NAME = st.secrets.get("REPO_NAME", "")
 client = genai.Client(api_key=GEMINI_API_KEY)
 MODEL = "gemini-3.5-flash-lite"
 MEMORY_FILE = "ai_memory.json"
+
+# --- ફ્રી લાઈવ ઈન્ટરનેટ સર્ચ ફંક્શન (DuckDuckGo) ---
+def live_web_search(query, max_results=5):
+    try:
+        with DDGS() as ddgs:
+            results = list(ddgs.text(query, max_results=max_results))
+        if not results:
+            return "ઈન્ટરનેટ પરથી કોઈ પરિણામ મળ્યું નથી."
+        formatted = ""
+        for r in results:
+            formatted += f"- **{r.get('title', '')}**: {r.get('body', '')} (Link: {r.get('href', '')})\n"
+        return formatted
+    except Exception as e:
+        return f"Search error: {e}"
 
 # --- મેમરી સિસ્ટમ (Long-Term Memory) ---
 def load_memory():
@@ -89,14 +103,16 @@ with tab1:
                         final_ans = client.models.generate_content(model=MODEL, contents=contents).text
 
                     elif mode == "🔍 Live Internet Deep Research":
-                        contents.append(f"{base_context}\nઈન્ટરનેટ પર લાઈવ સર્ચ કરીને આ વિષય પર ઊંડો Deep Research Report આપો.")
-                        final_ans = client.models.generate_content(
-                            model=MODEL,
-                            contents=contents,
-                            config=types.GenerateContentConfig(
-                                tools=[types.Tool(google_search=types.GoogleSearch())]
-                            )
-                        ).text
+                        web_data = live_web_search(prompt, max_results=6)
+                        research_prompt = f"""
+                        {base_context}
+                        નીચે ઈન્ટરનેટ પરથી મળેલો લાઈવ ડેટા છે:
+                        {web_data}
+                        
+                        આ લાઈવ ડેટાનું ઊંડું વિશ્લેષણ (Deep Analysis) કરીને ગુજરાતીમાં સચોટ રિપોર્ટ આપો.
+                        """
+                        contents.append(research_prompt)
+                        final_ans = client.models.generate_content(model=MODEL, contents=contents).text
                     else:
                         contents.append(base_context)
                         final_ans = client.models.generate_content(model=MODEL, contents=contents).text
@@ -109,7 +125,7 @@ with tab2:
     st.subheader("🛠️ Developer Chat — કોડ અને Self-Improvement Engine")
     st.info("અહીં તમે જે કમાન્ડ આપશો, AI પોતાનો `app.py` કોડ વાંચશે, Security Check કરશે અને નવો અપગ્રેડેડ કોડ બનાવશે.")
 
-    dev_cmd = st.text_area("અપગ્રેડ કમાન્ડ લખો:", placeholder="દા.ત. ચેટમાં વોઈસ ફીચર ઉમેર અથવા ડાર્ક મોડ બટન મૂક...")
+    dev_cmd = st.text_area("અપગ્રેડ કમાન્ડ લખો:", placeholder="દા.ત. ચેટમાં વોઈસ ફીચર ઉમેર અથવા કોઈ નવું ટૂલ ઉમેર...")
 
     if st.button("🚀 કોડ એનાલિસિસ અને અપગ્રેડ તૈયાર કરો"):
         if not GITHUB_TOKEN or not REPO_NAME:
@@ -129,10 +145,11 @@ with tab2:
                 ```
                 યુઝરનો અપગ્રેડ કમાન્ડ: {dev_cmd}
                 
-                નિયમો:
-                1. જૂના કોઈ પણ ફીચર તૂટવા ન જોઈએ.
-                2. કોડ સુરક્ષિત (Security Audited) અને એરર વગરનો હોવો જોઈએ.
-                3. કોઈ વધારાની વાત વગર માત્ર સંપૂર્ણ અપડેટેડ Python કોડ જ આપજે.
+                કડક નિયમો:
+                1. MODEL નું નામ ક્યારેય બદલવું નહીં — MODEL હંમેશા "gemini-3.5-flash-lite" જ રાખવું.
+                2. જૂના કોઈ પણ ફીચર તૂટવા ન જોઈએ.
+                3. કોડ સુરક્ષિત (Security Audited) અને એરર વગરનો હોવો જોઈએ.
+                4. કોઈ વધારાની વાત વગર માત્ર સંપૂર્ણ અપડેટેડ Python કોડ જ આપજે.
                 """
                 new_code = client.models.generate_content(model=MODEL, contents=upgrade_prompt).text
                 new_code = new_code.replace("```python", "").replace("```", "").strip()
@@ -163,17 +180,14 @@ with tab3:
 
     if st.button("🔄 લાઈવ AI News અને નવા Upgrade ચેક કરો"):
         with st.spinner("ઈન્ટરનેટ સ્કેન કરી રહ્યું છું..."):
-            news_prompt = """
-            ઈન્ટરનેટ પર આજના સૌથી તાજા AI સમાચાર (Gemini, ChatGPT, Claude, Open-Source AI models, new AI agent tools) શોધો.
-            ગુજરાતીમાં બે ભાગમાં રિપોર્ટ આપો:
+            raw_news = live_web_search("latest AI models news Gemini ChatGPT Claude open source AI agent 2026", max_results=6)
+            news_prompt = f"""
+            નીચે ઈન્ટરનેટ પરથી મળેલા તાજા AI સમાચારનો ડેટા છે:
+            {raw_news}
+            
+            આ ડેટાના આધારે ગુજરાતીમાં બે ભાગમાં રિપોર્ટ આપો:
             1. 📰 તાજા AI સમાચાર અને નવા વર્ઝન
             2. 💡 મારા Self-Evolving AI માટે અપગ્રેડ સૂચના (આમાંથી કઈ નવી ટેકનોલોજી આપણે આપણા કોડમાં ઉમેરી શકીએ?)
             """
-            news_report = client.models.generate_content(
-                model=MODEL,
-                contents=news_prompt,
-                config=types.GenerateContentConfig(
-                    tools=[types.Tool(google_search=types.GoogleSearch())]
-                )
-            ).text
+            news_report = client.models.generate_content(model=MODEL, contents=news_prompt).text
             st.markdown(news_report)
