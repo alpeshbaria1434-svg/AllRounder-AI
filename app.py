@@ -15,7 +15,7 @@ from github import Github
 from gtts import gTTS
 
 # --- પેજ સેટિંગ ---
-st.set_page_config(page_title="All-Rounder AI v4.1", page_icon="🧠", layout="centered")
+st.set_page_config(page_title="All-Rounder AI v4.2", page_icon="🧠", layout="centered")
 
 # --- સુરક્ષિત Gemini-Style UI અને Scroll Fix CSS (Static Only) ---
 st.markdown("""
@@ -55,11 +55,40 @@ html, body, .stApp, [data-testid="stAppViewContainer"] {
 GEMINI_API_KEY = st.secrets["GEMINI_API_KEY"]
 GITHUB_TOKEN = st.secrets.get("GITHUB_TOKEN", "")
 REPO_NAME = st.secrets.get("REPO_NAME", "")
+OPENROUTER_API_KEY = st.secrets.get("OPENROUTER_API_KEY", "")
 
 client = genai.Client(api_key=GEMINI_API_KEY)
 MODEL = "gemini-3.5-flash-lite"
 MEMORY_FILE = "ai_memory.json"
 HISTORY_FILE = "chat_history.json"
+
+# --- OpenRouter API Call Function ---
+def call_openrouter(model_id, prompt):
+    if not OPENROUTER_API_KEY:
+        return "⚠️ OpenRouter API Key સેટ નથી."
+    url = "https://openrouter.ai/api/v1/chat/completions"
+    headers = {
+        "Authorization": f"Bearer {OPENROUTER_API_KEY}",
+        "Content-Type": "application/json",
+        "HTTP-Referer": "https://streamlit.io",
+        "X-Title": "All-Rounder AI"
+    }
+    payload = {
+        "model": model_id,
+        "messages": [{"role": "user", "content": prompt}]
+    }
+    try:
+        req = urllib.request.Request(
+            url,
+            data=json.dumps(payload).encode("utf-8"),
+            headers=headers,
+            method="POST"
+        )
+        with urllib.request.urlopen(req, timeout=20) as resp:
+            res_data = json.loads(resp.read().decode("utf-8"))
+            return res_data["choices"][0]["message"]["content"]
+    except Exception:
+        return "⚠️ હાલ આ મોડેલ ઉપલબ્ધ નથી અથવા બિઝી છે."
 
 # --- સુરક્ષિત લાઈવ ન્યૂઝ સર્ચ (Safe Google News RSS) ---
 def live_web_search(query, max_results=8):
@@ -69,7 +98,6 @@ def live_web_search(query, max_results=8):
         req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
         with urllib.request.urlopen(req, timeout=10) as resp:
             xml_data = resp.read().decode("utf-8", errors="ignore")
-        # XXE સુરક્ષા: અસુરક્ષિત DTD/Entity ટેગ્સ બ્લોક કરો
         if "<!DOCTYPE" in xml_data.upper() or "<!ENTITY" in xml_data.upper():
             return "સુરક્ષા કારણોસર અમાન્ય ફીડ બ્લોક કરવામાં આવી છે."
         root = ET.fromstring(xml_data)
@@ -240,7 +268,7 @@ with c1:
                     st.rerun()
 
 with c2:
-    st.markdown("<h4 style='text-align:center; margin:0; padding-top:6px; color:#4285F4;'>All-Rounder AI (v4.1)</h4>", unsafe_allow_html=True)
+    st.markdown("<h4 style='text-align:center; margin:0; padding-top:6px; color:#4285F4;'>All-Rounder AI (v4.2)</h4>", unsafe_allow_html=True)
 
 with c3:
     if st.button("➕", help="New Chat", use_container_width=True):
@@ -335,7 +363,6 @@ if st.session_state.page == "💬 Personal Chat":
                             audio_bytes = audio_input.read()
                             contents.append(types.Part.from_bytes(data=audio_bytes, mime_type="audio/wav"))
 
-                        # True Continuous Memory: છેલ્લા ૧૫ મેસેજ કાઢો
                         recent_msgs = st.session_state.messages[-15:]
                         formatted_history = "\n".join([f"{m['role'].capitalize()}: {m['content']}" for m in recent_msgs])
 
@@ -348,23 +375,45 @@ if st.session_state.page == "💬 Personal Chat":
                         )
 
                         if mode == "🏛️ Top 5 AI Council + Master Judge":
-                            q_prompt = f"""
+                            with st.spinner("ટોપ 5 અસલી AI (Gemini, DeepSeek, Llama, Qwen, Mistral) ચર્ચા કરી રહ્યા છે..."):
+                                council_prompt = f"આ સવાલનો વિગતવાર જવાબ આપો: {prompt if prompt else 'ઓડિયો પ્રશ્ન'}"
+                                
+                                ans_gemini = client.models.generate_content(model=MODEL, contents=base_context).text
+                                ans_deepseek = call_openrouter("deepseek/deepseek-r1:free", council_prompt)
+                                ans_llama = call_openrouter("meta-llama/llama-3.3-70b-instruct:free", council_prompt)
+                                ans_qwen = call_openrouter("qwen/qwen-2.5-72b-instruct:free", council_prompt)
+                                ans_mistral = call_openrouter("mistralai/mistral-small-3.1-24b-instruct:free", council_prompt)
+
+                            with st.expander("🏛️ 5 અસલી AI ના કાચા જવાબો જુઓ"):
+                                st.markdown(f"**🔵 Gemini:**\n{ans_gemini}\n")
+                                st.markdown(f"**🟣 DeepSeek:**\n{ans_deepseek}\n")
+                                st.markdown(f"**🦙 Llama 3.3:**\n{ans_llama}\n")
+                                st.markdown(f"**🟠 Qwen 2.5:**\n{ans_qwen}\n")
+                                st.markdown(f"**⚡ Mistral Small:**\n{ans_mistral}\n")
+
+                            judge_prompt = f"""
                             {base_context}
-                            આ સવાલ પર ટોપ 5 AI ની અલગ-અલગ સ્ટાઈલમાં ટૂંકા મંતવ્યો આપો:
-                            1. 🔵 Gemini (રિસર્ચ અને મલ્ટી-એંગલ એનાલિસિસ)
-                            2. 🟢 ChatGPT (સ્પષ્ટ અને પ્રેક્ટિકલ ઉકેલ)
-                            3. 🟠 Claude (ઊંડું તર્ક અને કોડિંગ/સમજૂતી)
-                            4. ⚫ Grok (સીધો અને અલગ દ્રષ્ટિકોણ)
-                            5. 🟣 DeepSeek (ગણિત અને ટેકનિકલ ઊંડાણ)
-                            અંતે '👑 Master Judge (All-Rounder AI)' બનીને પાંચેયનો નિચોડ કાઢીને સૌથી શ્રેષ્ઠ ફાઈનલ જવાબ ગુજરાતીમાં આપો.
+                            નીચે 5 અલગ-અલગ અસલી AI મોડેલ્સના જવાબો છે:
+                            1. Gemini: {ans_gemini}
+                            2. DeepSeek: {ans_deepseek}
+                            3. Llama: {ans_llama}
+                            4. Qwen: {ans_qwen}
+                            5. Mistral: {ans_mistral}
+
+                            હવે તું '👑 Master Judge (All-Rounder AI)' બનીને પાંચેયના જવાબોનું વિશ્લેષણ કરી, સૌથી શ્રેષ્ઠ ફાઈનલ નિચોડ ગુજરાતીમાં આપ.
                             """
-                            contents.append(q_prompt)
+                            final_ans = client.models.generate_content(model=MODEL, contents=judge_prompt).text
+                            st.markdown(final_ans)
+
                         elif mode == "🧠 Deep Thinking Engine":
                             q_prompt = f"""
                             {base_context}
-                            આ પ્રશ્નને નાના-નાના ભાગોમાં વહેંચો, દરેક તબક્કાનું ઊંડું વિશ્લેષણ કરો અને અંતે સ્પષ્ટ, સચોટ ફાઈનल ઉકેલ ગુજરાતીમાં આપો.
+                            આ પ્રશ્નને નાના-નાના ભાગોમાં વહેંચો, દરેક તબક્કાનું ઊંડું વિશ્લેષણ કરો અને અંતે સ્પષ્ટ, સચોટ ફાઈનલ ઉકેલ ગુજરાતીમાં આપો.
                             """
                             contents.append(q_prompt)
+                            final_ans = client.models.generate_content(model=MODEL, contents=contents).text
+                            st.markdown(final_ans)
+
                         elif mode == "🔍 Live Internet Deep Research":
                             search_q = prompt if prompt else "latest AI news"
                             web_data = live_web_search(search_q, max_results=6)
@@ -375,11 +424,13 @@ if st.session_state.page == "💬 Personal Chat":
                             આ લાઈવ ડેટાનું ઊંડું વિશ્લેષણ કરીને ગુજરાતીમાં સચોટ રિપોર્ટ આપો.
                             """
                             contents.append(q_prompt)
+                            final_ans = client.models.generate_content(model=MODEL, contents=contents).text
+                            st.markdown(final_ans)
+
                         else:
                             contents.append(base_context)
-
-                        final_ans = client.models.generate_content(model=MODEL, contents=contents).text
-                        st.markdown(final_ans)
+                            final_ans = client.models.generate_content(model=MODEL, contents=contents).text
+                            st.markdown(final_ans)
 
                         if enable_tts:
                             try:
@@ -554,7 +605,7 @@ elif st.session_state.page == "🧠 Memory & Knowledge Graph":
 
 # ================= PAGE 5: EVOLUTION & INVENTION LAB =================
 elif st.session_state.page == "🧪 Evolution & Invention Lab":
-    st.subheader("🧪 Evolution & Invention Lab (v4.1)")
+    st.subheader("🧪 Evolution & Invention Lab (v4.2)")
     
     tab1, tab2, tab3 = st.tabs([
         "🧬 Self-Evolution Lab",
