@@ -1,79 +1,57 @@
 import streamlit as st
 import json
 import os
+import io
+import ast
+import re
+import urllib.request
+import urllib.parse
+import xml.etree.ElementTree as ET
+from datetime import datetime
 from PIL import Image
 from google import genai
-from github import Github, GithubException
-import urllib.request
-import xml.etree.ElementTree as ET
-import urllib.parse
+from google.genai import types
+from github import Github
 from gtts import gTTS
-import io
-import time
 
-# પેજ સેટિંગ
-st.set_page_config(page_title="All-Rounder AI", page_icon="🧠", layout="wide")
+# --- પેજ સેટિંગ ---
+st.set_page_config(page_title="All-Rounder AI", page_icon="🧠", layout="centered")
 
-# --- Custom CSS for Gemini-like Clean Mobile App UI & Hide Toolbar/Footer ---
+# --- સુરક્ષિત Gemini-Style UI અને Scroll Fix CSS (Static Only) ---
 st.markdown("""
-    <style>
-        /* Overscroll fix to prevent accidental page refresh/bounce on mobile */
-        html, body, .stApp, [data-testid="stAppViewContainer"], [data-testid="stMain"] {
-            overscroll-behavior-y: contain !important;
-            overscroll-behavior: none !important;
-        }
-
-        /* Hide Streamlit Header, Footer, Hamburger Menu, and Toolbar (Fork/GitHub/Three dots) */
-        #MainMenu {visibility: hidden;}
-        footer {visibility: hidden;}
-        header {visibility: hidden;}
-        [data-testid="stToolbarActions"] {display: none !important;}
-        [data-testid="stDecoration"] {display: none !important;}
-        [data-testid="stSidebar"] {display: none !important;} /* Sidebar છુપાવેલ છે કારણ કે હવે કસ્ટમ ટોપ બાર અને પોપઓવર મેનુ છે */
-
-        /* Reduce top padding for a clean, mobile-app-like view */
-        .block-container {
-            padding-top: 0.5rem !important;
-            padding-bottom: 2rem !important;
-        }
-        
-        /* Custom Styling for Gemini-like Look */
-        .main-title-container {
-            text-align: center;
-            padding: 20px 10px 10px 10px;
-        }
-        .main-title {
-            font-size: 2.2rem;
-            font-weight: 700;
-            background: linear-gradient(90deg, #4285F4, #9B51E0, #EA4335);
-            -webkit-background-clip: text;
-            -webkit-text-fill-color: transparent;
-        }
-        .sub-title {
-            color: #777;
-            font-size: 1rem;
-        }
-
-        /* Rounded Chat Bubbles & Input styling */
-        [data-testid="stChatMessage"] {
-            border-radius: 15px;
-            padding: 10px;
-            margin-bottom: 10px;
-        }
-        
-        /* Top Navigation Bar Styling */
-        .gemini-top-bar {
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            border-bottom: 1px solid #eee;
-            padding-bottom: 10px;
-            margin-bottom: 15px;
-        }
-    </style>
+<style>
+html, body, .stApp, [data-testid="stAppViewContainer"] {
+    overscroll-behavior-y: contain !important;
+    overscroll-behavior: none !important;
+}
+[data-testid="stToolbarActions"], #MainMenu, footer {
+    display: none !important;
+}
+.block-container {
+    padding-top: 1rem !important;
+    padding-bottom: 2rem !important;
+}
+.gemini-greeting {
+    background: linear-gradient(90deg, #4285F4, #9B72CB, #D96570);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    font-size: 2.1rem;
+    font-weight: 700;
+    text-align: center;
+    margin-top: 1.5rem;
+    margin-bottom: 0.4rem;
+    line-height: 1.3;
+}
+.gemini-sub {
+    text-align: center;
+    color: #666;
+    font-size: 0.95rem;
+    margin-bottom: 1.5rem;
+}
+</style>
 """, unsafe_allow_html=True)
 
-# API Keys (Streamlit Secrets માંથી)
+# --- API Keys & Config ---
 GEMINI_API_KEY = st.secrets["GEMINI_API_KEY"]
 GITHUB_TOKEN = st.secrets.get("GITHUB_TOKEN", "")
 REPO_NAME = st.secrets.get("REPO_NAME", "")
@@ -83,603 +61,459 @@ MODEL = "gemini-3.5-flash-lite"
 MEMORY_FILE = "ai_memory.json"
 HISTORY_FILE = "chat_history.json"
 
-# --- ફ્રી લાઈવ ઈન્ટરનેટ સર્ચ (Google News RSS & Fallback Web Search) ---
-def live_web_search(query, max_results=5):
+# --- સુરક્ષિત લાઈવ ન્યૂઝ સર્ચ (Safe Google News RSS) ---
+def live_web_search(query, max_results=8):
     try:
-        if "AI" in query or "news" in query or "models" in query or "ChatGPT" in query:
-            rss_url = "https://news.google.com/rss/search?q=Artificial+Intelligence+AI+models&hl=en-IN&gl=IN&ceid=IN:en"
-            req = urllib.request.Request(
-                rss_url, 
-                headers={'User-Agent': 'Mozilla/5.0'}
-            )
-            with urllib.request.urlopen(req, timeout=10) as response:
-                xml_data = response.read()
-            
-            root = ET.fromstring(xml_data)
-            items = root.findall('./channel/item')
-            formatted = ""
-            count = 0
-            for item in items:
-                if count >= max_results:
-                    break
-                title = item.find('title').text if item.find('title') is not None else ''
-                link = item.find('link').text if item.find('link') is not None else ''
-                pub_date = item.find('pubDate').text if item.find('pubDate') is not None else ''
-                formatted += f"- **{title}** (Date: {pub_date})\n  Link: {link}\n\n"
-                count += 1
-            if formatted:
-                return formatted
-
-        fallback_url = f"https://news.google.com/rss/search?q={urllib.parse.quote(query)}&hl=en-IN&gl=IN&ceid=IN:en"
-        req = urllib.request.Request(fallback_url, headers={'User-Agent': 'Mozilla/5.0'})
-        with urllib.request.urlopen(req, timeout=10) as response:
-            xml_data = response.read()
+        encoded_q = urllib.parse.quote(query)
+        url = f"https://news.google.com/rss/search?q={encoded_q}&hl=en-IN&gl=IN&ceid=IN:en"
+        req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            xml_data = resp.read().decode("utf-8", errors="ignore")
+        # XXE સુરક્ષા: અસુરક્ષિત DTD/Entity ટેગ્સ બ્લોક કરો
+        if "<!DOCTYPE" in xml_data.upper() or "<!ENTITY" in xml_data.upper():
+            return "સુરક્ષા કારણોસર અમાન્ય ફીડ બ્લોક કરવામાં આવી છે."
         root = ET.fromstring(xml_data)
-        items = root.findall('./channel/item')
+        items = root.findall(".//item")[:max_results]
+        if not items:
+            return "ઈન્ટરનેટ પરથી હાલમાં કોઈ તાજા સમાચાર મળ્યા નથી."
         formatted = ""
-        count = 0
         for item in items:
-            if count >= max_results:
-                break
-            title = item.find('title').text if item.find('title') is not None else ''
-            link = item.find('link').text if item.find('link') is not None else ''
-            formatted += f"- **{title}**\n  Link: {link}\n\n"
-            count += 1
-        return formatted if formatted else "ઈન્ટરનેટ પરથી કોઈ પરિણામ મળ્યું નથી."
-    except Exception as e:
-        return f"Search error: {e}"
+            title = item.findtext("title", "").strip()
+            link = item.findtext("link", "").strip()
+            formatted += f"- **{title}** ([વાંચો]({link}))\n"
+        return formatted
+    except Exception:
+        return "લાઈવ સમાચાર લાવવામાં હાલ ટેમ્પરરી મુશ્કેલી આવી છે. થોડી વાર પછી ફરી પ્રયાસ કરો."
 
-# --- Permanent GitHub Memory & Knowledge Graph System ---
-def load_memory():
-    default_memory = {"facts": [], "rules": [], "knowledge_graph": []}
+# --- Permanent GitHub Memory + Knowledge Graph ---
+def get_github_repo():
     if GITHUB_TOKEN and REPO_NAME:
-        try:
-            g = Github(GITHUB_TOKEN)
-            repo = g.get_repo(REPO_NAME)
+        g = Github(GITHUB_TOKEN)
+        return g.get_repo(REPO_NAME)
+    return None
+
+def load_memory():
+    default_mem = {"facts": [], "rules": [], "knowledge_graph": []}
+    try:
+        repo = get_github_repo()
+        if repo:
             file_obj = repo.get_contents(MEMORY_FILE)
-            content = file_obj.decoded_content.decode("utf-8")
-            mem = json.loads(content)
-            # Ensure keys exist
-            if "facts" not in mem: mem["facts"] = []
-            if "rules" not in mem: mem["rules"] = []
-            if "knowledge_graph" not in mem: mem["knowledge_graph"] = []
-            return mem
-        except GithubException:
-            # File might not exist yet on GitHub, fall back or try local
-            pass
-        except Exception:
-            pass
-            
+            data = json.loads(file_obj.decoded_content.decode("utf-8"))
+            for k in default_mem:
+                data.setdefault(k, [])
+            return data
+    except Exception:
+        pass
     if os.path.exists(MEMORY_FILE):
         try:
             with open(MEMORY_FILE, "r", encoding="utf-8") as f:
-                mem = json.load(f)
-                if "facts" not in mem: mem["facts"] = []
-                if "rules" not in mem: mem["rules"] = []
-                if "knowledge_graph" not in mem: mem["knowledge_graph"] = []
-                return mem
-        except:
+                data = json.load(f)
+                for k in default_mem:
+                    data.setdefault(k, [])
+                return data
+        except Exception:
             pass
-            
-    return default_memory
+    return default_mem
 
 def save_memory(mem):
-    # Save locally first
+    content = json.dumps(mem, ensure_ascii=False, indent=2)
     with open(MEMORY_FILE, "w", encoding="utf-8") as f:
-        json.dump(mem, f, ensure_ascii=False, indent=2)
-        
-    # Save permanently to GitHub if configured
-    if GITHUB_TOKEN and REPO_NAME:
-        try:
-            g = Github(GITHUB_TOKEN)
-            repo = g.get_repo(REPO_NAME)
-            json_str = json.dumps(mem, ensure_ascii=False, indent=2)
+        f.write(content)
+    try:
+        repo = get_github_repo()
+        if repo:
             try:
                 file_obj = repo.get_contents(MEMORY_FILE)
-                repo.update_file(
-                    MEMORY_FILE,
-                    "Update Permanent AI Memory & Knowledge Graph",
-                    json_str,
-                    file_obj.sha
-                )
-            except GithubException:
-                repo.create_file(
-                    MEMORY_FILE,
-                    "Create Permanent AI Memory & Knowledge Graph",
-                    json_str
-                )
-        except Exception as e:
-            print(f"GitHub Memory Sync Error: {e}")
+                repo.update_file(MEMORY_FILE, "Update AI Memory", content, file_obj.sha)
+            except Exception:
+                repo.create_file(MEMORY_FILE, "Create AI Memory", content)
+    except Exception:
+        pass
 
-def extract_knowledge_graph_relation(fact_text):
-    # Use Gemini to extract (Subject -> Relation -> Object)
-    try:
-        prompt = f"""
-        આ વાક્યમાંથી મુખ્ય સંબંધ (Subject, Relation, Object) શોધીને માત્ર JSON ફોર્મેટમાં જ આઉટપુટ આપો, બીજું કંઈ નહીં:
-        વાક્ય: "{fact_text}"
-        ફોર્મેટ: {{"subject": "...", "relation": "...", "object": "..."}}
-        જો સંબંધ ન મળે તો {"subject": "General", "relation": "is", "object": "fact"} આપવું.
-        """
-        res = client.models.generate_content(model=MODEL, contents=prompt).text.strip()
-        if res.startswith("```json"):
-            res = res[7:]
-        if res.endswith("```"):
-            res = res[:-3]
-        data = json.loads(res.strip())
-        return data
-    except:
-        return {"subject": "User Fact", "relation": "contains", "object": fact_text}
-
-def load_chat_histories():
+# --- Chat History Functions ---
+def load_history():
     if os.path.exists(HISTORY_FILE):
-        with open(HISTORY_FILE, "r", encoding="utf-8") as f:
-            try:
+        try:
+            with open(HISTORY_FILE, "r", encoding="utf-8") as f:
                 return json.load(f)
-            except:
-                return {}
-    return {}
+        except Exception:
+            return []
+    return []
 
-def save_chat_histories(histories):
-    with open(HISTORY_FILE, "w", encoding="utf-8") as f:
-        json.dump(histories, f, ensure_ascii=False, indent=2)
+def save_history(history):
+    try:
+        with open(HISTORY_FILE, "w", encoding="utf-8") as f:
+            json.dump(history, f, ensure_ascii=False, indent=2)
+    except Exception:
+        pass
 
-memory = load_memory()
-chat_histories = load_chat_histories()
+# --- કોડ ક્લીનિંગ અને Syntax વેલિડેશન ---
+def clean_python_code(raw_code):
+    code = raw_code.strip()
+    code = re.sub(r"^```python\s*", "", code)
+    code = re.sub(r"^```\s*", "", code)
+    code = re.sub(r"\s*```$", "", code)
+    return code.strip()
 
-# Session State Initializations
-if "current_chat_id" not in st.session_state:
-    default_id = f"chat_{int(time.time())}"
-    st.session_state.current_chat_id = default_id
-    if default_id not in chat_histories:
-        chat_histories[default_id] = {"title": "નવી ચેટ", "messages": []}
-        save_chat_histories(chat_histories)
+def validate_python_syntax(code_str):
+    try:
+        ast.parse(code_str)
+        return True, "✅ કોડમાં કોઈ Syntax Error નથી."
+    except SyntaxError as e:
+        return False, f"❌ Syntax Error (Line {e.lineno}): કોડ અમાન્ય છે."
 
+# --- Session State Initialization ---
+if "memory" not in st.session_state:
+    st.session_state.memory = load_memory()
 if "messages" not in st.session_state:
-    st.session_state.messages = chat_histories.get(st.session_state.current_chat_id, {}).get("messages", [])
+    st.session_state.messages = []
+if "chat_history" not in st.session_state:
+    st.session_state.chat_history = load_history()
+if "page" not in st.session_state:
+    st.session_state.page = "💬 Personal Chat"
 
-if "selected_tab" not in st.session_state:
-    st.session_state.selected_tab = "💬 Personal Chat"
+memory = st.session_state.memory
 
-# --- Gemini Style Top Bar (Custom Header) ---
-col_top1, col_top2, col_top3 = st.columns([1, 4, 1])
-
-with col_top1:
-    with st.popover("☰", use_container_width=True):
-        st.markdown("### 🧠 All-Rounder AI (v2.8)")
-        st.markdown("---")
-        
-        # Navigation inside Popover Menu
-        nav_choice = st.radio(
-            "મેનુ પસંદ કરો:",
+# --- Gemini-Style Top Bar ---
+c1, c2, c3 = st.columns([1, 4, 1])
+with c1:
+    with st.popover("☰"):
+        st.session_state.page = st.radio(
+            "મેનુ",
             [
                 "💬 Personal Chat",
-                "🧠 Memory & Knowledge Graph",
                 "🛠️ Developer & Upgrade",
-                "🌐 24/7 AI News"
+                "🌐 24/7 AI News",
+                "🧠 Memory & Knowledge Graph"
             ],
-            index=["💬 Personal Chat", "🧠 Memory & Knowledge Graph", "🛠️ Developer & Upgrade", "🌐 24/7 AI News"].index(st.session_state.selected_tab)
+            index=[
+                "💬 Personal Chat",
+                "🛠️ Developer & Upgrade",
+                "🌐 24/7 AI News",
+                "🧠 Memory & Knowledge Graph"
+            ].index(st.session_state.page)
         )
-        if nav_choice != st.session_state.selected_tab:
-            st.session_state.selected_tab = nav_choice
-            st.rerun()
-            
-        st.markdown("---")
-        st.markdown("### 🕒 Chat History")
-        
-        # Display list of chat histories
-        all_chats = load_chat_histories()
-        for cid, cdata in list(all_chats.items()):
-            col_h1, col_h2 = st.columns([4, 1])
-            with col_h1:
-                if st.button(cdata.get("title", "ચેટ")[:20], key=f"hist_btn_{cid}", use_container_width=True):
-                    st.session_state.current_chat_id = cid
-                    st.session_state.messages = cdata.get("messages", [])
-                    st.session_state.selected_tab = "💬 Personal Chat"
+        st.divider()
+        st.markdown("**🕒 Chat History**")
+        if not st.session_state.chat_history:
+            st.caption("કોઈ જૂની ચેટ નથી.")
+        for idx, chat in enumerate(st.session_state.chat_history):
+            hc1, hc2 = st.columns([4, 1])
+            with hc1:
+                if st.button(chat["title"][:22], key=f"load_chat_{idx}", use_container_width=True):
+                    st.session_state.messages = chat["messages"].copy()
+                    st.session_state.page = "💬 Personal Chat"
                     st.rerun()
-            with col_h2:
-                if st.button("🗑️", key=f"del_hist_{cid}"):
-                    if cid in all_chats:
-                        del all_chats[cid]
-                        save_chat_histories(all_chats)
-                        if st.session_state.current_chat_id == cid:
-                            new_id = f"chat_{int(time.time())}"
-                            st.session_state.current_chat_id = new_id
-                            all_chats[new_id] = {"title": "નવી ચેટ", "messages": []}
-                            save_chat_histories(all_chats)
-                            st.session_state.messages = []
-                        st.rerun()
+            with hc2:
+                if st.button("🗑️", key=f"del_chat_{idx}"):
+                    st.session_state.chat_history.pop(idx)
+                    save_history(st.session_state.chat_history)
+                    st.rerun()
 
-with col_top2:
-    st.markdown("<h3 style='text-align: center; margin: 0; background: linear-gradient(90deg, #4285F4, #9B51E0); -webkit-background-clip: text; -webkit-text-fill-color: transparent;'>All-Rounder AI</h3>", unsafe_allow_html=True)
+with c2:
+    st.markdown("<h4 style='text-align:center; margin:0; padding-top:6px; color:#4285F4;'>All-Rounder AI (v2.9)</h4>", unsafe_allow_html=True)
 
-with col_top3:
-    if st.button("➕", use_container_width=True, help="New Chat"):
-        # Save current messages first if any
+with c3:
+    if st.button("➕", help="New Chat", use_container_width=True):
         if st.session_state.messages:
-            all_chats = load_chat_histories()
-            if st.session_state.current_chat_id in all_chats:
-                all_chats[st.session_state.current_chat_id]["messages"] = st.session_state.messages
-                save_chat_histories(all_chats)
-        
-        new_id = f"chat_{int(time.time())}"
-        st.session_state.current_chat_id = new_id
+            first_q = st.session_state.messages[0]["content"][:30]
+            st.session_state.chat_history.insert(0, {
+                "title": first_q,
+                "time": datetime.now().strftime("%d/%m %H:%M"),
+                "messages": st.session_state.messages.copy()
+            })
+            save_history(st.session_state.chat_history)
         st.session_state.messages = []
-        all_chats = load_chat_histories()
-        all_chats[new_id] = {"title": "નવી ચેટ", "messages": []}
-        save_chat_histories(all_chats)
-        st.session_state.selected_tab = "💬 Personal Chat"
+        st.session_state.page = "💬 Personal Chat"
         st.rerun()
 
-st.markdown("---")
+st.divider()
 
-selected_tab = st.session_state.selected_tab
+# ================= PAGE 1: PERSONAL CHAT =================
+if st.session_state.page == "💬 Personal Chat":
+    if not st.session_state.messages:
+        st.markdown("<div class='gemini-greeting'>નમસ્તે અલ્પેશ,<br>આજે હું તમને શું મદદ કરી શકું?</div>", unsafe_allow_html=True)
+        st.markdown("<div class='gemini-sub'>તમારા પ્રશ્નો પૂછો, Top 5 AI Council થી ચર્ચા કરો અથવા ફોટો/અવાજ શેર કરો.</div>", unsafe_allow_html=True)
 
-# ================= TAB 1: PERSONAL CHAT + AI COUNCIL + VISION + VOICE =================
-if selected_tab == "💬 Personal Chat":
-
-    # Gemini-style Welcome Screen if chat is empty
-    if len(st.session_state.messages) == 0:
-        st.markdown("""
-            <div class="main-title-container">
-                <div class="main-title">નમસ્તે અલ્પેશ, આજે હું તમને શું મદદ કરી શકું?</div>
-                <div class="sub-title">તમારા પ્રશ્નો પૂછો, AI Council થી ચર્ચા કરો અથવા ફોટો શેર કરો.</div>
-            </div>
-        """, unsafe_allow_html=True)
-
-    # Expander for Advanced Tools (Mode, Photo, Voice) to keep main screen clean
-    with st.expander("➕ ટૂલ્સ (Mode / Photo / Voice Settings)", expanded=False):
+    with st.expander("➕ ટૂલ્સ (Mode / Photo / Voice Settings)"):
         mode = st.selectbox(
             "મોડ પસંદ કરો:",
             [
-                "⚡ Fast All-Rounder", 
-                "🏛️ AI Council (Top 5 AI Models + Master Judge)", 
+                "⚡ Fast All-Rounder",
+                "🏛️ Top 5 AI Council + Master Judge",
                 "🧠 Deep Thinking Engine",
                 "🔍 Live Internet Deep Research"
             ]
         )
         uploaded_img = st.file_uploader("📷 Vision (ફોટો અપલોડ કરો)", type=["png", "jpg", "jpeg"])
-        voice_enabled = st.checkbox("🔊 AI બોલીને જવાબ આપે (Text-to-Speech)", value=False)
-        audio_bytes_input = st.audio_input("🎤 બોલીને સવાલ પૂછੋ (Voice Input)")
-    
-    if 'audio_bytes_input' not in locals():
-        audio_bytes_input = None
+        audio_input = st.audio_input("🎤 બોલીને સવાલ પૂછો (Voice Input)")
+        enable_tts = st.checkbox("🔊 AI બોલીને જવાબ આપે (Text-to-Speech)")
 
+    # જૂના મેસેજ બતાવો + Feedback Learning
     for idx, msg in enumerate(st.session_state.messages):
         with st.chat_message(msg["role"]):
             st.markdown(msg["content"])
-            
             if msg["role"] == "assistant":
-                col_fb1, col_fb2 = st.columns([1, 10])
-                with col_fb1:
-                    if st.button("👍", key=f"thumb_up_{idx}" ):
-                        st.success("આભાર! પ્રતિક્રિયા નોંધાઈ ગઈ.")
-                with col_fb2:
-                    if st.button("👎", key=f"thumb_down_{idx}"):
-                        st.session_state[f"bad_resp_{idx}"] = True
-                
-                if st.session_state.get(f"bad_resp_{idx}", False):
-                    correction_input = st.text_input("આ જવાબમાં શું ભૂલ હતી તે જણાવો જેથી હું ભવિષ્યમાં સુધારી શકું:", key=f"correction_{idx}")
-                    if st.button("સુધારો સેવ કરો", key=f"save_corr_{idx}"):
-                        if correction_input:
-                            memory["rules"].append(correction_input)
+                fc1, fc2, _ = st.columns([1, 1, 6])
+                with fc1:
+                    if st.button("👍", key=f"up_{idx}"):
+                        st.toast("✅ ફીડબેક સેવ થયો!")
+                with fc2:
+                    if st.button("👎", key=f"down_{idx}"):
+                        st.session_state[f"fb_open_{idx}"] = True
+                if st.session_state.get(f"fb_open_{idx}", False):
+                    correction = st.text_input("ભૂલ અથવા સુધારો લખો:", key=f"fb_txt_{idx}")
+                    if st.button("નિયમ સેવ કરો", key=f"fb_save_{idx}"):
+                        if correction:
+                            memory["rules"].append(correction)
                             save_memory(memory)
-                            st.success("✅ આ નિયમ/સુધારો મારી મેમરી (rules) માં સેવ થઈ ગયો છે!")
-                            st.session_state[f"bad_resp_{idx}"] = False
+                            st.session_state[f"fb_open_{idx}"] = False
+                            st.success("✅ AI એ આ નિયમ શીખી લીધો છે!")
+                            st.rerun()
 
     prompt = st.chat_input("સવાલ પૂછો (અથવા 'યાદ રાખ: ...' લખો)...")
-    
-    active_prompt = None
-    is_audio_prompt = False
 
-    if prompt:
-        active_prompt = prompt
-    elif audio_bytes_input:
-        active_prompt = "ઓડિયો દ્વારા પૂછવામાં આવેલો સવાલ."
-        is_audio_prompt = True
-
-    if active_prompt:
-        st.session_state.messages.append({"role": "user", "content": active_prompt})
-        
-        # Update chat title if it's the first message
-        if len(st.session_state.messages) == 1:
-            all_chats = load_chat_histories()
-            if st.session_state.current_chat_id in all_chats:
-                all_chats[st.session_state.current_chat_id]["title"] = active_prompt[:30]
-                save_chat_histories(all_chats)
-
+    if prompt or audio_input:
+        user_display = prompt if prompt else "🎤 (વોઈસ મેસેજ)"
+        st.session_state.messages.append({"role": "user", "content": user_display})
         with st.chat_message("user"):
-            st.markdown(active_prompt)
-            if 'uploaded_img' in locals() and uploaded_img:
+            st.markdown(user_display)
+            if uploaded_img:
                 st.image(uploaded_img, width=250)
-            if is_audio_prompt:
-                st.audio(audio_bytes_input)
 
         with st.chat_message("assistant"):
-            if active_prompt.startswith("યાદ રાખ:"):
-                fact = active_prompt.split(":", 1)[1].strip()
+            if prompt and prompt.startswith("યાદ રાખ:"):
+                fact = prompt.split(":", 1)[1].strip()
                 memory["facts"].append(fact)
-                
-                # Extract & add to Knowledge Graph
-                rel = extract_knowledge_graph_relation(fact)
-                memory["knowledge_graph"].append(rel)
-                
+                try:
+                    kg_res = client.models.generate_content(
+                        model=MODEL,
+                        contents=f"આ વાક્યમાંથી માત્ર એક જ ટૂંકો સંબંધ 'Subject -> Relation -> Object' ફોર્મેટમાં આપો: {fact}"
+                    ).text.strip()
+                    memory["knowledge_graph"].append(kg_res)
+                except Exception:
+                    pass
                 save_memory(memory)
-                final_ans = f"✅ મેં આ વાત મારી Permanent GitHub Memory અને Knowledge Graph માં સેવ કરી લીધી છે: **{fact}**\n*(Relation: {rel.get('subject')} -> {rel.get('relation')} -> {rel.get('object')})*"
+                final_ans = f"✅ મેં આ વાત Permanent GitHub Memory અને Knowledge Graph માં સેવ કરી લીધી છે: **{fact}**"
                 st.markdown(final_ans)
             else:
                 with st.spinner("વિચારી રહ્યું છું..."):
-                    contents = []
-                    if 'uploaded_img' in locals() and uploaded_img:
-                        contents.append(Image.open(uploaded_img))
-                    
-                    if is_audio_prompt and audio_bytes_input:
-                        try:
-                            audio_part = genai.types.Part.from_bytes(
-                                data=audio_bytes_input.getvalue(),
-                                mime_type="audio/wav"
-                            )
-                            contents.append(audio_part)
-                        except Exception as e:
-                            st.warning(f"ઓડિયો પ્રોસેસ કરવામાં એરર: {e}")
+                    try:
+                        contents = []
+                        if uploaded_img:
+                            contents.append(Image.open(uploaded_img))
+                        if audio_input:
+                            audio_bytes = audio_input.read()
+                            contents.append(types.Part.from_bytes(data=audio_bytes, mime_type="audio/wav"))
 
-                    base_context = f"Memory (Facts): {memory['facts']}\nKnowledge Graph: {memory['knowledge_graph']}\nRules/Corrections: {memory['rules']}\nUser Question: {active_prompt}"
+                        base_context = (
+                            f"Memory Facts: {memory['facts']}\n"
+                            f"Knowledge Graph: {memory['knowledge_graph']}\n"
+                            f"User Rules: {memory['rules']}\n"
+                            f"User Question: {prompt if prompt else 'ઓડિયો સાંભળીને ગુજરાતીમાં જવાબ આપો.'}"
+                        )
 
-                    if mode == "🏛️ AI Council (Top 5 AI Models + Master Judge)":
-                        council_prompt = f"""
-                        {base_context}
-                        આ સવાલ પર ટોપ 5 AI મોડેલ્સ (Gemini, ChatGPT, Claude, Grok, DeepSeek) ની અલગ-અલગ વિચારવાની સ્ટાઈલ પ્રમાણે દરેકના ટૂંકા મંતવ્યો આપો.
-                        અંતે '👑 Master Judge (All-Rounder AI)' બનીને પાંચેયનો નિચોડ કાઢીને સૌથી શ્રેષ્ઠ ફાઈનલ જવાબ આપો.
-                        """
-                        contents.append(council_prompt)
+                        if mode == "🏛️ Top 5 AI Council + Master Judge":
+                            q_prompt = f"""
+                            {base_context}
+                            આ સવાલ પર ટોપ 5 AI ની અલગ-અલગ સ્ટાઈલમાં ટૂંકા મંતવ્યો આપો:
+                            1. 🔵 Gemini (રિસર્ચ અને મલ્ટી-એંગલ એનાલિસિસ)
+                            2. 🟢 ChatGPT (સ્પષ્ટ અને પ્રેક્ટિકલ ઉકેલ)
+                            3. 🟠 Claude (ઊંડું તર્ક અને કોડિંગ/સમજૂતી)
+                            4. ⚫ Grok (સીધો અને અલગ દ્રષ્ટિકોણ)
+                            5. 🟣 DeepSeek (ગણિત અને ટેકનિકલ ઊંડાણ)
+                            અંતે '👑 Master Judge (All-Rounder AI)' બનીને પાંચેયનો નિચોડ કાઢીને સૌથી શ્રેષ્ઠ ફાઈનલ જવાબ ગુજરાતીમાં આપો.
+                            """
+                            contents.append(q_prompt)
+                        elif mode == "🧠 Deep Thinking Engine":
+                            q_prompt = f"""
+                            {base_context}
+                            આ પ્રશ્નને નાના-નાના ભાગોમાં વહેંચો, દરેક તબક્કાનું ઊંડું વિશ્લેષણ કરો અને અંતે સ્પષ્ટ, સચોટ ફાઈનલ ઉકેલ ગુજરાતીમાં આપો.
+                            """
+                            contents.append(q_prompt)
+                        elif mode == "🔍 Live Internet Deep Research":
+                            search_q = prompt if prompt else "latest AI news"
+                            web_data = live_web_search(search_q, max_results=6)
+                            q_prompt = f"""
+                            {base_context}
+                            નીચે ઈન્ટરનેટ પરથી મળેલો લાઈવ ડેટા છે:
+                            {web_data}
+                            આ લાઈવ ડેટાનું ઊંડું વિશ્લેષણ કરીને ગુજરાતીમાં સચોટ રિપોર્ટ આપો.
+                            """
+                            contents.append(q_prompt)
+                        else:
+                            contents.append(base_context)
+
                         final_ans = client.models.generate_content(model=MODEL, contents=contents).text
+                        st.markdown(final_ans)
 
-                    elif mode == "🧠 Deep Thinking Engine":
-                        deep_prompt = f"""
-                        {base_context}
-                        આ એક મુશ્કેલ પ્રશ્ન છે. તેને નાના ભાગોમાં વહેંચીને સ્ટેપ-બાય-સ્ટેપ ઊંડો અને તાર્કિક ઉકેલ (Deep Thinking & Step-by-Step Analysis) પ્રદાન કરો.
-                        """
-                        contents.append(deep_prompt)
-                        final_ans = client.models.generate_content(model=MODEL, contents=contents).text
-
-                    elif mode == "🔍 Live Internet Deep Research":
-                        web_data = live_web_search(active_prompt, max_results=6)
-                        research_prompt = f"""
-                        {base_context}
-                        નીચે ઈન્ટરનેટ પરથી Google News RSS દ્વારા મળેલો લાઈવ ડેટા છે:
-                        {web_data}
-                        
-                        આ લાઈવ ડેટાનું ઊંડું વિશ્લેષણ (Deep Analysis) કરીને ગુજરાતીમાં સચોટ રિપોર્ટ આપો.
-                        """
-                        contents.append(research_prompt)
-                        final_ans = client.models.generate_content(model=MODEL, contents=contents).text
-                    else:
-                        contents.append(base_context)
-                        final_ans = client.models.generate_content(model=MODEL, contents=contents).text
-
-                    st.markdown(final_ans)
-
-                    if 'voice_enabled' in locals() and voice_enabled:
-                        try:
-                            tts = gTTS(text=final_ans, lang='gu', slow=False)
-                            fp = io.BytesIO()
-                            tts.write_to_fp(fp)
-                            fp.seek(0)
-                            st.audio(fp, format='audio/mp3')
-                        except Exception as e:
+                        if enable_tts:
                             try:
-                                tts = gTTS(text=final_ans, lang='en', slow=False)
+                                tts = gTTS(text=final_ans[:500], lang="gu")
                                 fp = io.BytesIO()
                                 tts.write_to_fp(fp)
                                 fp.seek(0)
-                                st.audio(fp, format='audio/mp3')
-                            except Exception as inner_e:
-                                st.error(f"TTS Error: {inner_e}")
+                                st.audio(fp, format="audio/mp3")
+                            except Exception:
+                                st.caption("⚠️ ઓડિયો બનાવવામાં મુશ્કેલી આવી.")
+                    except Exception:
+                        final_ans = "⚠️ જવાબ તૈયાર કરવામાં ટેમ્પરરી મુશ્કેલી આવી છે. કૃપા કરીને ફરી પ્રયાસ કરો."
+                        st.markdown(final_ans)
 
         st.session_state.messages.append({"role": "assistant", "content": final_ans})
-        
-        # Save chat history to JSON
-        all_chats = load_chat_histories()
-        if st.session_state.current_chat_id in all_chats:
-            all_chats[st.session_state.current_chat_id]["messages"] = st.session_state.messages
-            save_chat_histories(all_chats)
-            
-        st.rerun()
 
-# ================= TAB 1.5: MEMORY & KNOWLEDGE GRAPH =================
-elif selected_tab == "🧠 Memory & Knowledge Graph":
-    st.subheader("🧠 Permanent GitHub Memory & Knowledge Graph Manager")
-    st.info("અહીં તમારી બધી સેવ થયેલી યાદો, નિયમો અને Knowledge Graph ના સંબંધો જોઈ શકાય છે અને કાઢી શકાય છે.")
+# ================= PAGE 2: DEVELOPER & SELF-UPGRADE =================
+elif st.session_state.page == "🛠️ Developer & Upgrade":
+    st.subheader("🛠️ Developer & Self-Upgrade Engine")
+    st.info("અહીં કમાન્ડ આપો — AI પોતાનો કોડ વાંચશે, Syntax Check અને Security Audit કરીને નવો કોડ તૈયાર કરશે.")
 
-    tab_m1, tab_m2, tab_m3 = st.tabs(["💡 Facts", "📏 Rules", "🕸️ Knowledge Graph"])
-
-    with tab_m1:
-        st.markdown("### Long-Term Facts")
-        if not memory["facts"]:
-            st.info("કોઈ ફેક્ટ્સ સેવ નથી.")
-        for i, fact in enumerate(memory["facts"]):
-            col_f1, col_f2 = st.columns([5, 1])
-            with col_f1:
-                st.text(f"• {fact}")
-            with col_f2:
-                if st.button("🗑️ ડિલીટ", key=f"del_fact_{i}"):
-                    memory["facts"].pop(i)
-                    save_memory(memory)
-                    st.success("ફેક્ટ ડિલીટ થઈ ગયો!")
-                    st.rerun()
-
-    with tab_m2:
-        st.markdown("### Rules & Corrections")
-        if not memory["rules"]:
-            st.info("કોઈ નિયમો સેવ નથી.")
-        for i, rule in enumerate(memory["rules"]):
-            col_r1, col_r2 = st.columns([5, 1])
-            with col_r1:
-                st.text(f"• {rule}")
-            with col_r2:
-                if st.button("🗑️ ડિલીટ", key=f"del_rule_{i}"):
-                    memory["rules"].pop(i)
-                    save_memory(memory)
-                    st.success("નિયમ ડિલીટ થઈ ગયો!")
-                    st.rerun()
-
-    with tab_m3:
-        st.markdown("### Knowledge Graph (Subject -> Relation -> Object)")
-        if not memory["knowledge_graph"]:
-            st.info("કોઈ નોલેજ ગ્રાફ સંબંધો ઉપલબ્ધ નથી.")
-        for i, rel in enumerate(memory["knowledge_graph"]):
-            col_k1, col_k2 = st.columns([5, 1])
-            with col_k1:
-                st.markdown(f"**{rel.get('subject')}** ➔ *{rel.get('relation')}* ➔ **{rel.get('object')}**")
-            with col_k2:
-                if st.button("🗑️", key=f"del_kg_{i}"):
-                    memory["knowledge_graph"].pop(i)
-                    save_memory(memory)
-                    st.success("સંબંધ ડિલીટ થઈ ગયો!")
-                    st.rerun()
-
-# ================= TAB 2: DEVELOPER & SELF-UPGRADE CHAT =================
-elif selected_tab == "🛠️ Developer & Upgrade":
-    st.subheader("🛠️ Developer Chat — કોડ અને Self-Improvement Engine")
-    st.info("અહીં તમે જે કમાન્ડ આપશો, AI પોતાનો `app.py` કોડ વાંચશે, Security Check કરશે અને નવો અપગ્રેડેડ કોડ બનાવશે.")
-
-    dev_cmd = st.text_area("અપગ્રેડ કમાન્ડ લખો:", placeholder="દા.ત. નવું ફીચર ઉમેર...")
+    dev_cmd = st.text_area("અપગ્રેડ કમાન્ડ લખો:", placeholder="દા.ત. નવું ટૂલ અથવા ફીચર ઉમેર...")
 
     if st.button("🚀 કોડ એનાલિસિસ અને અપગ્રેડ તૈયાર કરો"):
-        if not GITHUB_TOKEN or not REPO_NAME:
-            st.warning("⚠️ પહેલા Streamlit Secrets માં GITHUB_TOKEN અને REPO_NAME સેટ કરો.")
+        repo = get_github_repo()
+        if not repo:
+            st.warning("⚠️ Streamlit Secrets માં GITHUB_TOKEN અને REPO_NAME સેટ કરો.")
         elif dev_cmd:
-            with st.spinner("AI પોતાનો કોડ વાંચી રહ્યું છે અને Security Audit કરી રહ્યું છે..."):
-                g = Github(GITHUB_TOKEN)
-                repo = g.get_repo(REPO_NAME)
-                file_obj = repo.get_contents("app.py")
-                current_code = file_obj.decoded_content.decode("utf-8")
+            with st.spinner("કોડ વાંચી રહ્યું છું, અપગ્રેડ અને Security Audit ચાલુ છે..."):
+                try:
+                    file_obj = repo.get_contents("app.py")
+                    current_code = file_obj.decoded_content.decode("utf-8")
 
-                upgrade_prompt = f"""
-                તું એક Self-Evolving AI Architect અને Security Auditor છે.
-                તારો વર્તમાન `app.py` કોડ:
-                
-                {current_code}
-                
-                યુઝરનો અપગ્રેડ કમાન્ડ: {dev_cmd}
-                
-                કડક નિયમો:
-                1. MODEL નું નામ ક્યારેય બદલવું નહીં — MODEL હંમેશા "gemini-3.5-flash-lite" જ રાખવું.
-                2. જૂના કોઈ પણ ફીચર તૂટવા ન જોઈએ (દા.ત. AI Council, Permanent GitHub Memory, Knowledge Graph, Chat History, Top Bar, Search, Voice, Rollback).
-                3. કોડ સુરક્ષિત (Security Audited) અને એરર વગરનો હોવો જોઈએ.
-                4. કોઈ વધારાની વાત વગર માત્ર સંપૂર્ણ અપડેટેડ Python કોડ જ આપજે. 
-                5. મોડેલ રિસ્પોન્સમાં ક્યારેય ```python કે ``` માર્કડાઉન ટેગ્સ ન હોવા જોઈએ જેથી SyntaxError ન થાય. સીધો જ શુદ્ધ પાયથોન કોડ શરૂ થવો જોઈએ.
-                """
-                new_code = client.models.generate_content(model=MODEL, contents=upgrade_prompt).text
-                
-                new_code = new_code.strip()
-                if new_code.startswith("```python"):
-                    new_code = new_code[9:]
-                elif new_code.startswith("```"):
-                    new_code = new_code[3:]
-                
-                if new_code.endswith("```"):
-                    new_code = new_code[:-3]
-                
-                new_code = new_code.strip()
-
-                st.session_state["new_code"] = new_code
-                st.session_state["file_sha"] = file_obj.sha
-
-                with st.spinner("🛡️ Self Security Audit ચાલુ છે..."):
-                    audit_prompt = f"""
-                    આ નવા પાયથોન કોડનું સુરક્ષા પરીક્ષણ (Security Audit) કરો:
-                    {new_code}
+                    upgrade_prompt = f"""
+                    તું એક Self-Evolving AI Architect છે.
+                    વર્તમાન app.py કોડ:
+                    {current_code}
                     
-                    તપાસો કે:
-                    1. કોઈ સિન્ટેક્સ એરર (Syntax Error) તો નથી ને?
-                    2. કોઈ API Key અથવા સિક્રેટ ડેટા હાર્ડકોડેડ નથી ને?
-                    3. જૂના જરૂરી ફીચર્સ હટાવી દેવામાં આવ્યા નથી ને?
+                    યુઝરનો અપગ્રેડ કમાન્ડ: {dev_cmd}
                     
-                    ટૂંકો અને સ્પષ્ટ ગુજરાતીમાં રિપોર્ટ આપો.
+                    કડક નિયમો:
+                    1. MODEL હંમેશા "gemini-3.5-flash-lite" જ રાખવું.
+                    2. જૂના કોઈ ફીચર તૂટવા ન જોઈએ.
+                    3. કોઈ પણ ```python કે ``` માર્કડાઉન ટેગ વગર માત્ર શુદ્ધ Python કોડ જ આપજે.
                     """
-                    audit_report = client.models.generate_content(model=MODEL, contents=audit_prompt).text
-                    st.session_state["audit_report"] = audit_report
+                    raw_new_code = client.models.generate_content(model=MODEL, contents=upgrade_prompt).text
+                    new_code = clean_python_code(raw_new_code)
 
-                st.success("✅ નવો કોડ તૈયાર છે! નીચે સિક્યુરિટી ઓડિટ રિપોર્ટ ચેક કરીને Approve કરો.")
+                    is_valid, syntax_msg = validate_python_syntax(new_code)
+
+                    audit_prompt = f"આ Python કોડનો ટૂંકો Security Audit રિપોર્ટ ગુજરાતીમાં આપો (API Key સુરક્ષા, એરર હેન્ડલિંગ, જૂના ફીચર્સ):\n{new_code[:8000]}"
+                    audit_report = client.models.generate_content(model=MODEL, contents=audit_prompt).text
+
+                    st.session_state["new_code"] = new_code
+                    st.session_state["file_sha"] = file_obj.sha
+                    st.session_state["is_valid_syntax"] = is_valid
+                    st.session_state["syntax_msg"] = syntax_msg
+                    st.session_state["audit_report"] = audit_report
+                except Exception:
+                    st.error("⚠️ અપગ્રેડ તૈયાર કરવામાં ટેમ્પરરી મુશ્કેલી આવી છે.")
 
     if "new_code" in st.session_state:
-        st.markdown("### 🛡️ Security Audit Report")
-        st.info(st.session_state.get("audit_report", "ઓડિટ ઉપલબ્ધ નથી."))
+        if st.session_state["is_valid_syntax"]:
+            st.success(st.session_state["syntax_msg"])
+        else:
+            st.error(st.session_state["syntax_msg"])
 
-        st.code(st.session_state["new_code"], language="python")
-        if st.button("✅ Approve & Live Upgrade AI"):
-            g = Github(GITHUB_TOKEN)
-            repo = g.get_repo(REPO_NAME)
-            repo.update_file(
-                "app.py",
-                f"Self-Upgrade: {dev_cmd[:40]}",
-                st.session_state["new_code"],
-                st.session_state["file_sha"]
-            )
-            st.balloons()
-            st.success("🎉 AI અપગ્રેડ થઈ ગયું! GitHub પર નવું વર્ઝન સેવ થયું છે અને ૩૦ સેકન્ડમાં વેબસાઈટ અપડેટ થશે.")
-            del st.session_state["new_code"]
-            if "audit_report" in st.session_state:
-                del st.session_state["audit_report"]
+        with st.expander("🛡️ Security Audit Report", expanded=True):
+            st.markdown(st.session_state["audit_report"])
 
-    st.markdown("---")
+        with st.expander("👀 નવો કોડ જુઓ"):
+            st.code(st.session_state["new_code"], language="python")
+
+        if st.session_state["is_valid_syntax"]:
+            if st.button("✅ Approve & Live Upgrade AI"):
+                try:
+                    repo = get_github_repo()
+                    repo.update_file(
+                        "app.py",
+                        f"Self-Upgrade: {dev_cmd[:40]}",
+                        st.session_state["new_code"],
+                        st.session_state["file_sha"]
+                    )
+                    st.balloons()
+                    st.success("🎉 AI અપગ્રેડ થઈ ગયું! ૩૦ સેકન્ડમાં એપ અપડેટ થશે.")
+                    del st.session_state["new_code"]
+                except Exception:
+                    st.error("⚠️ GitHub પર અપડેટ કરવામાં મુશ્કેલી આવી છે.")
+        else:
+            st.warning("🚫 કોડમાં Syntax Error હોવાથી Approve બટન સુરક્ષા માટે બંધ રાખવામાં આવ્યું છે.")
+
+    st.divider()
     st.subheader("🕒 Version History & Rollback")
-    if GITHUB_TOKEN and REPO_NAME:
-        if st.button("🔄 વર્ઝન હિસ્ટ્રી લોડ કરો"):
-            try:
-                g = Github(GITHUB_TOKEN)
-                repo = g.get_repo(REPO_NAME)
-                commits = list(repo.get_commits(path="app.py")[:5])
-                st.session_state["commits_list"] = commits
-            except Exception as e:
-                st.error(f"હિસ્ટ્રી મેળવવામાં એરર: {e}")
+    repo = get_github_repo()
+    if repo:
+        try:
+            commits = list(repo.get_commits(path="app.py")[:5])
+            for c in commits:
+                vc1, vc2 = st.columns([4, 1])
+                with vc1:
+                    st.caption(f"**{c.commit.message}** ({c.commit.author.date.strftime('%d/%m %H:%M')})")
+                with vc2:
+                    if st.button("⏪ Rollback", key=f"rb_{c.sha}"):
+                        old_content = repo.get_contents("app.py", ref=c.sha).decoded_content.decode("utf-8")
+                        curr_sha = repo.get_contents("app.py").sha
+                        repo.update_file("app.py", f"Rollback to {c.sha[:7]}", old_content, curr_sha)
+                        st.success("✅ જૂનું વર્ઝન રિસ્ટોર થઈ ગયું! ૩૦ સેકન્ડમાં એપ અપડેટ થશે.")
+        except Exception:
+            st.caption("વર્ઝન હિસ્ટ્રી લોડ થઈ શકી નથી.")
 
-        if "commits_list" in st.session_state:
-            for commit in st.session_state["commits_list"]:
-                c_msg = commit.commit.message
-                c_date = commit.commit.committer.date
-                c_sha = commit.sha
-                
-                col_c1, col_c2 = st.columns([4, 1])
-                with col_c1:
-                    st.text(f"📌 {c_msg} (Date: {c_date})")
-                with col_c2:
-                    if st.button("⏪ Rollback", key=f"rollback_{c_sha}"):
-                        try:
-                            g = Github(GITHUB_TOKEN)
-                            repo = g.get_repo(REPO_NAME)
-                            file_content = repo.get_contents("app.py", ref=c_sha)
-                            old_code = file_content.decoded_content.decode("utf-8")
-                            
-                            current_file = repo.get_contents("app.py")
-                            repo.update_file(
-                                "app.py",
-                                f"Rollback to commit {c_sha[:7]}",
-                                old_code,
-                                current_file.sha
-                            )
-                            st.success(f"સફળતાપૂર્વક વર્ઝન {c_sha[:7]} પર રોલબેક થઈ ગયું!")
-                            st.rerun()
-                        except Exception as e:
-                            st.error(f"Rollback Error: {e}")
-    else:
-        st.info("વર્ઝન હિસ્ટ્રી જોવા માટે GitHub Secrets સેટ હોવા જરૂરી છે.")
-
-# ================= TAB 3: 24/7 AI NEWS & EVOLUTION LAB =================
-elif selected_tab == "🌐 24/7 AI News":
+# ================= PAGE 3: 24/7 AI NEWS =================
+elif st.session_state.page == "🌐 24/7 AI News":
     st.subheader("🌐 AI News Center & Self-Evolution Lab")
-    st.caption("Google News RSS દ્વારા તાજા 8 AI સમાચાર લાવીને તમારા AI માટે સૂચનાઓ આપશે.")
-
     if st.button("🔄 લાઈવ AI News અને નવા Upgrade ચેક કરો"):
-        with st.spinner("ગૂગલ ન્યૂઝ આરએસએસ (Google News RSS) સ્કેન કરી રહ્યું છે..."):
-            raw_news = live_web_search("Artificial Intelligence AI models", max_results=8)
+        with st.spinner("ઈન્ટરનેટ સ્કેન કરી રહ્યું છું..."):
+            raw_news = live_web_search("Artificial Intelligence AI models 2026", max_results=8)
             news_prompt = f"""
-            નીચે Google News RSS પરથી મળેલા તાજા AI સમાચારનો ડેટા છે:
+            નીચે Google News પરથી મળેલા તાજા AI સમાચાર છે:
             {raw_news}
-            
             આ ડેટાના આધારે ગુજરાતીમાં બે ભાગમાં રિપોર્ટ આપો:
-            1. 📰 તાજા AI સમાચાર અને નવા વર્ઝન (ટાઇટલ અને લિંક સાથે)
-            2. 💡 મારા Self-Evolving AI માટે અપગ્રેડ સૂચના (આમાંથી કઈ નવી ટેકનોલોજી આપણે આપણા કોડમાં ઉમેરી શકીએ?)
+            1. 📰 તાજા AI સમાચાર અને નવા વર્ઝન (લિંક સાથે)
+            2. 💡 મારા Self-Evolving AI માટે અપગ્રેડ સૂચના
             """
-            news_report = client.models.generate_content(model=MODEL, contents=news_prompt).text
-            st.markdown(news_report)
+            try:
+                news_report = client.models.generate_content(model=MODEL, contents=news_prompt).text
+                st.markdown(news_report)
+            except Exception:
+                st.error("⚠️ રિપોર્ટ બનાવવામાં મુશ્કેલી આવી છે.")
+
+# ================= PAGE 4: MEMORY & KNOWLEDGE GRAPH =================
+elif st.session_state.page == "🧠 Memory & Knowledge Graph":
+    st.subheader("🧠 Permanent GitHub Memory & Knowledge Graph")
+
+    st.markdown("### 📌 યાદ રાખેલી વાતો (Facts)")
+    if not memory["facts"]:
+        st.caption("હજુ કોઈ વાત સેવ નથી. ચેટમાં 'યાદ રાખ: ...' લખીને સેવ કરો.")
+    for i, f in enumerate(memory["facts"]):
+        mc1, mc2 = st.columns([5, 1])
+        with mc1:
+            st.write(f"- {f}")
+        with mc2:
+            if st.button("🗑️", key=f"del_fact_{i}"):
+                memory["facts"].pop(i)
+                save_memory(memory)
+                st.rerun()
+
+    st.markdown("### 🕸️ Knowledge Graph (સંબંધો)")
+    if not memory["knowledge_graph"]:
+        st.caption("હજુ કોઈ સંબંધ સેવ નથી.")
+    for i, kg in enumerate(memory["knowledge_graph"]):
+        kc1, kc2 = st.columns([5, 1])
+        with kc1:
+            st.write(f"- 🔗 {kg}")
+        with kc2:
+            if st.button("🗑️", key=f"del_kg_{i}"):
+                memory["knowledge_graph"].pop(i)
+                save_memory(memory)
+                st.rerun()
+
+    st.markdown("### 📜 શીખેલા નિયમો (Feedback Rules)")
+    if not memory["rules"]:
+        st.caption("હજુ કોઈ નિયમ સેવ નથી.")
+    for i, r in enumerate(memory["rules"]):
+        rc1, rc2 = st.columns([5, 1])
+        with rc1:
+            st.write(f"- {r}")
+        with rc2:
+            if st.button("🗑️", key=f"del_rule_{i}"):
+                memory["rules"].pop(i)
+                save_memory(memory)
+                st.rerun()
