@@ -15,7 +15,7 @@ from github import Github
 from gtts import gTTS
 
 # --- પેજ સેટિંગ ---
-st.set_page_config(page_title="All-Rounder AI", page_icon="🧠", layout="centered")
+st.set_page_config(page_title="All-Rounder AI v4.0", page_icon="🧠", layout="centered")
 
 # --- સુરક્ષિત Gemini-Style UI અને Scroll Fix CSS (Static Only) ---
 st.markdown("""
@@ -84,6 +84,32 @@ def live_web_search(query, max_results=8):
         return formatted
     except Exception:
         return "લાઈવ સમાચાર લાવવામાં હાલ ટેમ્પરરી મુશ્કેલી આવી છે. થોડી વાર પછી ફરી પ્રયાસ કરો."
+
+# --- ArXiv Research Papers Fetcher ---
+def fetch_arxiv_papers(max_results=5):
+    try:
+        url = f"http://export.arxiv.org/api/query?search_query=cat:cs.AI&max_results={max_results}&sortBy=submittedDate&sortOrder=descending"
+        req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            xml_data = resp.read().decode("utf-8", errors="ignore")
+        if "<!DOCTYPE" in xml_data.upper() or "<!ENTITY" in xml_data.upper():
+            return "સુરક્ષા કારણોસર ફીડ બ્લોક કરવામાં આવી છે."
+        root = ET.fromstring(xml_data)
+        # ArXiv atom namespace
+        ns = {'atom': 'http://www.w3.org/2005/Atom'}
+        entries = root.findall("atom:entry", ns)
+        if not entries:
+            return "કોઈ તાજા રિસર્ચ પેપર્સ મળ્યા નથી."
+        
+        formatted = ""
+        for entry in entries:
+            title = entry.findtext("atom:title", "", ns).strip().replace("\n", " ")
+            summary = entry.findtext("atom:summary", "", ns).strip().replace("\n", " ")[:300] + "..."
+            link = entry.findtext("atom:id", "", ns).strip()
+            formatted += f"- **{title}**\n  - *સારાંશ:* {summary}\n  - ([પેપર જુઓ]({link}))\n\n"
+        return formatted
+    except Exception:
+        return "ArXiv પેપર્સ લાવવામાં ટેમ્પરરી મુશ્કેલી આવી છે."
 
 # --- Permanent GitHub Memory + Knowledge Graph ---
 def get_github_repo():
@@ -186,13 +212,15 @@ with c1:
                 "💬 Personal Chat",
                 "🛠️ Developer & Upgrade",
                 "🌐 24/7 AI News",
-                "🧠 Memory & Knowledge Graph"
+                "🧠 Memory & Knowledge Graph",
+                "🧪 Evolution & Invention Lab"
             ],
             index=[
                 "💬 Personal Chat",
                 "🛠️ Developer & Upgrade",
                 "🌐 24/7 AI News",
-                "🧠 Memory & Knowledge Graph"
+                "🧠 Memory & Knowledge Graph",
+                "🧪 Evolution & Invention Lab"
             ].index(st.session_state.page)
         )
         st.divider()
@@ -213,7 +241,7 @@ with c1:
                     st.rerun()
 
 with c2:
-    st.markdown("<h4 style='text-align:center; margin:0; padding-top:6px; color:#4285F4;'>All-Rounder AI (v2.9)</h4>", unsafe_allow_html=True)
+    st.markdown("<h4 style='text-align:center; margin:0; padding-top:6px; color:#4285F4;'>All-Rounder AI (v4.0)</h4>", unsafe_allow_html=True)
 
 with c3:
     if st.button("➕", help="New Chat", use_container_width=True):
@@ -519,3 +547,81 @@ elif st.session_state.page == "🧠 Memory & Knowledge Graph":
                 memory["rules"].pop(i)
                 save_memory(memory)
                 st.rerun()
+
+# ================= PAGE 5: EVOLUTION & INVENTION LAB =================
+elif st.session_state.page == "🧪 Evolution & Invention Lab":
+    st.subheader("🧪 Evolution & Invention Lab (v4.0)")
+    
+    tab1, tab2, tab3 = st.tabs([
+        "🧬 Self-Evolution Lab",
+        "💡 AI Invention Lab",
+        "🔮 Simulation & Future Engine"
+    ])
+
+    with tab1:
+        st.markdown("### 📄 ArXiv AI Research Papers Analysis")
+        st.info("ટેકનોલોજીની દુનિયામાં તાજા શું સંશોધનો થઈ રહ્યા છે તે ArXiv API દ્વારા સીધા સ્કેન કરો.")
+        if st.button("📥 લેટેસ્ટ ArXiv AI પેપર્સ લાવો અને વિશ્લેષણ કરો"):
+            with st.spinner("ArXiv સ્કેન થઈ રહ્યું છે..."):
+                raw_papers = fetch_arxiv_papers(max_results=5)
+                analysis_prompt = f"""
+                નીચે ArXiv પરથી તાજા AI રિસર્ચ પેપર્સ મળ્યા છે:
+                {raw_papers}
+                આ પેપર્સનું ગુજરાતીમાં વિશ્લેષણ કરીને અમારા All-Rounder AI માટે:
+                1. 'Code Optimization' (કોડ ઓપ્ટિમાઈઝેશન માટે શું અપનાવી શકાય?)
+                2. 'Benchmarking' (પરફોર્મન્સ સુધારવા માટેની સૂચનાઓ) આપો.
+                """
+                try:
+                    analysis_report = client.models.generate_content(model=MODEL, contents=analysis_prompt).text
+                    st.markdown(analysis_report)
+                except Exception:
+                    st.error("⚠️ પેપર્સનું વિશ્લેષણ કરવામાં મુશ્કેલી આવી છે.")
+                
+                with st.expander("📚 કાચો ArXiv ડેટા"):
+                    st.markdown(raw_papers)
+
+    with tab2:
+        st.markdown("### 💡 AI Invention Lab & Algorithm Architect")
+        st.info("તમારા કોઈ પણ આઈડિયા, પ્રોબ્લેમ અથવા નવું મોડેલ ડિઝાઇન કરવા માટે અહીં વિગત લખો.")
+        invention_idea = st.text_area("તમારો પ્રોબ્લેમ અથવા આઈડિયા લખો:", placeholder="દા.ત. ફાસ્ટ રીઅલ-ટાઇમ વોઈસ ડેટા પ્રોસેસિંગ માટે નવો અલ્ગોરિધમ...")
+        if st.button("⚙️ નવો અલ્ગોરિધમ અને આર્કિટેક્ચર બનાવો"):
+            if invention_idea:
+                with st.spinner("નવું આર્કિટેક્ચર અને પ્રયોગ પ્લાન તૈયાર થઈ રહ્યો છે..."):
+                    inv_prompt = f"""
+                    યુઝરનો આઈડિયા/પ્રોબ્લેમ: {invention_idea}
+                    તું એક 'Algorithm Inventor & Model Architect' છે. આના આધારે:
+                    1. 🧪 નવો અલ્ગોરિધમ (New Algorithm Design)
+                    2. 📐 આર્કિટેક્ચર બ્લૂપ્રિન્ટ (Architecture Blueprint)
+                    3. 🔬 પ્રયોગ યોજના (Experiment Plan & Implementation Steps)
+                    ગુજરાતીમાં અત્યંત સ્પષ્ટ અને પ્રોફેશનલ ફોર્મેટમાં આપો.
+                    """
+                    try:
+                        inv_res = client.models.generate_content(model=MODEL, contents=inv_prompt).text
+                        st.markdown(inv_res)
+                    except Exception:
+                        st.error("⚠️ ઇન્વેન્શન રિપોર્ટ બનાવવામાં મુશ્કેલી આવી છે.")
+            else:
+                st.warning("કૃપા કરીને પહેલા આઈડિયા લખો.")
+
+    with tab3:
+        st.markdown("### 🔮 Simulation & Future Engine")
+        st.info("કોઈ પણ મોટા ફેરફાર કે ટેકનોલોજીનું વર્ચ્યુઅલ પરીક્ષણ અને આગામી 5 વર્ષનું ભવિષ્યનું અનુમાન મેળવો.")
+        sim_query = st.text_input("જે ટેકનોલોજી કે ફેરફારનું સિમ્યુલેશન કરવું હોય તેનું નામ લખો:", placeholder="દા.ત. એજ્યુકેશન સેક્ટરમાં જનરેટિવ AI નું આગામી 5 વર્ષનું ભવિષ્ય...")
+        if st.button("🚀 સિમ્યુલેશન અને ફ્યુચર રિપોર્ટ બનાવો"):
+            if sim_query:
+                with st.spinner("સિમ્યુલેશન રન થઈ રહ્યું છે..."):
+                    sim_prompt = f"""
+                    સિમ્યુલેશન વિષય: {sim_query}
+                    તું એક 'Simulation & Future AI Futurist' છે. આ વિષય પર:
+                    1. 📊 વર્ચ્યુઅલ સિમ્યુલેશન પરિણામો (Virtual Simulation Outcomes)
+                    2. ⚠️ સંભવિત જોખમો અને પડકારો (Risks & Challenges)
+                    3. 🔮 આગામી 5 વર્ષનું ભવિષ્યનું અનુમાન (5-Year Future Prediction)
+                    સચોટ ગુજરાતીમાં વિશ્લેષણ કરો.
+                    """
+                    try:
+                        sim_res = client.models.generate_content(model=MODEL, contents=sim_prompt).text
+                        st.markdown(sim_res)
+                    except Exception:
+                        st.error("⚠️ સિમ્યુલેશન રિપોર્ટ તૈયાર કરવામાં મુશ્કેલી આવી છે.")
+            else:
+                st.warning("કૃપા કરીને વિષય લખો.")
