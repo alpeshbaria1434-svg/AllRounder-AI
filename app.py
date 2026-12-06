@@ -135,11 +135,13 @@ def load_history():
     if os.path.exists(HISTORY_FILE):
         try:
             with open(HISTORY_FILE, "r", encoding="utf-8") as f:
-                return json.load(f)
+                data = json.load(f)
+                if isinstance(data, list):
+                    return [c for c in data if isinstance(c, dict) and "title" in c and "messages" in c]
         except Exception:
             return []
     return []
-
+    
 def save_history(history):
     try:
         with open(HISTORY_FILE, "w", encoding="utf-8") as f:
