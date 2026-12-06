@@ -2,8 +2,11 @@ name: 24/7 Auto AI News Bot
 
 on:
   schedule:
-    - cron: '30 1 * * *' # દરરોજ સવારે 7:00 વાગ્યે (IST) ઓટોમેટિક ચાલશે
-  workflow_dispatch:     # તમે ગમે ત્યારે જાતે પણ ચલાવી શકો છો
+    - cron: '30 1 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   fetch-news:
@@ -13,9 +16,10 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Fetch Latest AI News
+        shell: python
         run: |
-          python3 -c '
-          import urllib.request, xml.etree.ElementTree as ET
+          import urllib.request
+          import xml.etree.ElementTree as ET
           from datetime import datetime
 
           url = "https://news.google.com/rss/search?q=Artificial+Intelligence+AI+models&hl=en-IN&gl=IN&ceid=IN:en"
@@ -24,13 +28,13 @@ jobs:
           root = ET.fromstring(xml_data)
           items = root.findall(".//item")[:10]
 
+          now_str = datetime.now().strftime("%d-%m-%Y %H:%M UTC")
           with open("daily_ai_news.md", "w", encoding="utf-8") as f:
-              f.write(f"# 🌐 24/7 Auto AI News ({datetime.now().strftime(\"%d-%m-%Y %H:%M UTC\")})\n\n")
+              f.write(f"# 🌐 24/7 Auto AI News ({now_str})\n\n")
               for item in items:
                   title = item.findtext("title", "").strip()
                   link = item.findtext("link", "").strip()
                   f.write(f"- **{title}** ([વાંચો]({link}))\n")
-          '
 
       - name: Save News to GitHub
         run: |
