@@ -15,7 +15,7 @@ from github import Github
 from gtts import gTTS
 
 # --- પેજ સેટિંગ ---
-st.set_page_config(page_title="All-Rounder AI v4.0", page_icon="🧠", layout="centered")
+st.set_page_config(page_title="All-Rounder AI v4.1", page_icon="🧠", layout="centered")
 
 # --- સુરક્ષિત Gemini-Style UI અને Scroll Fix CSS (Static Only) ---
 st.markdown("""
@@ -95,7 +95,6 @@ def fetch_arxiv_papers(max_results=5):
         if "<!DOCTYPE" in xml_data.upper() or "<!ENTITY" in xml_data.upper():
             return "સુરક્ષા કારણોસર ફીડ બ્લોક કરવામાં આવી છે."
         root = ET.fromstring(xml_data)
-        # ArXiv atom namespace
         ns = {'atom': 'http://www.w3.org/2005/Atom'}
         entries = root.findall("atom:entry", ns)
         if not entries:
@@ -241,7 +240,7 @@ with c1:
                     st.rerun()
 
 with c2:
-    st.markdown("<h4 style='text-align:center; margin:0; padding-top:6px; color:#4285F4;'>All-Rounder AI (v4.0)</h4>", unsafe_allow_html=True)
+    st.markdown("<h4 style='text-align:center; margin:0; padding-top:6px; color:#4285F4;'>All-Rounder AI (v4.1)</h4>", unsafe_allow_html=True)
 
 with c3:
     if st.button("➕", help="New Chat", use_container_width=True):
@@ -336,11 +335,16 @@ if st.session_state.page == "💬 Personal Chat":
                             audio_bytes = audio_input.read()
                             contents.append(types.Part.from_bytes(data=audio_bytes, mime_type="audio/wav"))
 
+                        # True Continuous Memory: છેલ્લા ૧૫ મેસેજ કાઢો
+                        recent_msgs = st.session_state.messages[-15:]
+                        formatted_history = "\n".join([f"{m['role'].capitalize()}: {m['content']}" for m in recent_msgs])
+
                         base_context = (
+                            f"Recent Conversation History:\n{formatted_history}\n\n"
                             f"Memory Facts: {memory['facts']}\n"
                             f"Knowledge Graph: {memory['knowledge_graph']}\n"
                             f"User Rules: {memory['rules']}\n"
-                            f"User Question: {prompt if prompt else 'ઓડિયો સાંભળીને ગુજરાતીમાં જવાબ આપો.'}"
+                            f"Current User Question: {prompt if prompt else 'ઓડિયો સાંભળીને ગુજરાતીમાં જવાબ આપો.'}"
                         )
 
                         if mode == "🏛️ Top 5 AI Council + Master Judge":
@@ -358,7 +362,7 @@ if st.session_state.page == "💬 Personal Chat":
                         elif mode == "🧠 Deep Thinking Engine":
                             q_prompt = f"""
                             {base_context}
-                            આ પ્રશ્નને નાના-નાના ભાગોમાં વહેંચો, દરેક તબક્કાનું ઊંડું વિશ્લેષણ કરો અને અંતે સ્પષ્ટ, સચોટ ફાઈનલ ઉકેલ ગુજરાતીમાં આપો.
+                            આ પ્રશ્નને નાના-નાના ભાગોમાં વહેંચો, દરેક તબક્કાનું ઊંડું વિશ્લેષણ કરો અને અંતે સ્પષ્ટ, સચોટ ફાઈનल ઉકેલ ગુજરાતીમાં આપો.
                             """
                             contents.append(q_prompt)
                         elif mode == "🔍 Live Internet Deep Research":
@@ -550,7 +554,7 @@ elif st.session_state.page == "🧠 Memory & Knowledge Graph":
 
 # ================= PAGE 5: EVOLUTION & INVENTION LAB =================
 elif st.session_state.page == "🧪 Evolution & Invention Lab":
-    st.subheader("🧪 Evolution & Invention Lab (v4.0)")
+    st.subheader("🧪 Evolution & Invention Lab (v4.1)")
     
     tab1, tab2, tab3 = st.tabs([
         "🧬 Self-Evolution Lab",
