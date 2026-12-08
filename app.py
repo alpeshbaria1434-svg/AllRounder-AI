@@ -6,6 +6,7 @@ import os
 import io
 import ast
 import re
+import time
 import urllib.request
 import urllib.parse
 import xml.etree.ElementTree as ET
@@ -32,6 +33,52 @@ client = genai.Client(api_key=GEMINI_API_KEY)
 MODEL = "gemini-3.5-flash-lite"
 MEMORY_FILE = "ai_memory.json"
 HISTORY_FILE = "chat_history.json"
+FALLBACK_MODELS = ["gemini-3.5-flash-lite", "gemini-2.5-flash", "gemini-2.5-flash-lite"]
+
+# --- Smart Generate with 503/429 Fallback & Google Search Support ---
+def smart_generate(contents, use_search=False):
+    config = None
+    if use_search:
+        try:
+            config = types.GenerateContentConfig(tools=[{"google_search": {}}])
+        except Exception:
+            config = None
+
+    for model_name in FALLBACK_MODELS:
+        for attempt in range(2):
+            try:
+                if config and use_search:
+                    return client.models.generate_content(model=model_name, contents=contents, config=config)
+                else:
+                    return client.models.generate_content(model=model_name, contents=contents)
+            except Exception as e:
+                err_str = str(e)
+                if "503" in err_str or "429" in err_str or "RESOURCE_EXHAUSTED" in err_str or "Service Unavailable" in err_str:
+                    time.sleep(3)
+                    continue
+                else:
+                    break
+        # જો મોડેલ ફેઈલ જાય તો બેકઅપ મોડેલ પર ટ્રાય કરો
+        try:
+            return client.models.generate_content(model=model_name, contents=contents)
+        except Exception:
+            continue
+    
+    # જો બધા ફેલ જાય તો ડમી ઓબ્જેક્ટ અથવા ફોર્સ્ડ એરર ટેક્સ્ટ આપો
+    class FallbackResponse:
+        text = "⚠️ બધા જ AI મોડેલ્સ હાલ ઓવરલોડ છે અથવા 503/429 એરર આવી છે. કૃપા કરીને થોડીવાર પછી ફરી પ્રયાસ કરો."
+    return FallbackResponse()
+
+# --- Read Website Content via Jina.ai ---
+def read_website(url):
+    try:
+        clean_url = f"https://r.jina.ai/{url}"
+        req = urllib.request.Request(clean_url, headers={"User-Agent": "Mozilla/5.0"})
+        with urllib.request.urlopen(req, timeout=12) as resp:
+            text_data = resp.read().decode("utf-8", errors="ignore")
+            return text_data[:6000]
+    except Exception:
+        return "⚠️ વેબસાઈટ વાંચવામાં મુશ્કેલી આવી છે."
 
 # --- OpenRouter API Call Function ---
 def call_openrouter(model_id, prompt):
@@ -428,9 +475,8 @@ if st.session_state.page == "💬 Personal Chat":
                 fact = prompt.split(":", 1)[1].strip()
                 memory["facts"].append(fact)
                 try:
-                    kg_res = client.models.generate_content(
-                        model=MODEL,
-                        contents=f"આ વાક્યમાંથી માત્ર એક જ ટૂંકો સંબંધ 'Subject -> Relation -> Object' ફોર્મેટમાં આપો: {fact}"
+                    kg_res = smart_generate(
+                        f"આ વાક્યમાંથી માત્ર એક જ ટૂંકો સંબંધ 'Subject -> Relation -> Object' ફોર્મેટમાં આપો: {fact}"
                     ).text.strip()
                     memory["knowledge_graph"].append(kg_res)
                 except Exception:
@@ -462,7 +508,7 @@ if st.session_state.page == "💬 Personal Chat":
                         if mode == "🏛️ Top 5 AI Council + Master Judge":
                             with st.spinner("ટોપ 5 અસલી AI (Gemini, DeepSeek, Llama, Qwen, Mistral) ચર્ચા કરી રહ્યા છે..."):
                                 council_prompt = f"આ સવાલનો વિગતવાર જવાબ આપો: {prompt if prompt else 'ઓડિયો પ્રશ્ન'}"
-                                ans_gemini = client.models.generate_content(model=MODEL, contents=base_context).text
+                                ans_gemini = smart_generate(base_context).text
                                 ans_deepseek = call_openrouter("deepseek/deepseek-r1:free", council_prompt)
                                 ans_llama = call_openrouter("meta-llama/llama-3.3-70b-instruct:free", council_prompt)
                                 ans_qwen = call_openrouter("qwen/qwen-2.5-72b-instruct:free", council_prompt)
@@ -486,7 +532,7 @@ if st.session_state.page == "💬 Personal Chat":
 
                             હવે તું '👑 Master Judge (All-Rounder AI)' બનીને પાંચેયના જવાબોનું વિશ્લેષણ કરી, સૌથી શ્રેષ્ઠ ફાઈનલ નિચોડ ગુજરાતીમાં આપ.
                             """
-                            final_ans = client.models.generate_content(model=MODEL, contents=judge_prompt).text
+                            final_ans = smart_generate(judge_prompt).text
                             st.markdown(final_ans)
 
                         elif mode == "🧠 Deep Thinking Engine":
@@ -495,7 +541,7 @@ if st.session_state.page == "💬 Personal Chat":
                             આ પ્રશ્નને નાના-નાના ભાગોમાં વહેંચો, દરેક તબક્કાનું ઊંડું વિશ્લેષણ કરો અને અંતે સ્પષ્ટ, સચોટ ફાઈનલ ઉકેલ ગુજરાતીમાં આપો.
                             """
                             contents.append(q_prompt)
-                            final_ans = client.models.generate_content(model=MODEL, contents=contents).text
+                            final_ans = smart_generate(contents).text
                             st.markdown(final_ans)
 
                         elif mode == "🔍 Live Internet Deep Research":
@@ -508,12 +554,12 @@ if st.session_state.page == "💬 Personal Chat":
                             આ લાઈવ ડેટાનું ઊંડું વિશ્લેષણ કરીને ગુજરાતીમાં સચોટ રિપોર્ટ આપો.
                             """
                             contents.append(q_prompt)
-                            final_ans = client.models.generate_content(model=MODEL, contents=contents).text
+                            final_ans = smart_generate(contents, use_search=True).text
                             st.markdown(final_ans)
 
                         else:
                             contents.append(base_context)
-                            final_ans = client.models.generate_content(model=MODEL, contents=contents).text
+                            final_ans = smart_generate(contents, use_search=True).text
                             st.markdown(final_ans)
 
                         if enable_tts:
@@ -543,7 +589,7 @@ elif st.session_state.page == "🛠️ Developer & Upgrade":
 
     with dev_tab1:
         st.markdown("### 🤖 Autonomous Upgrade Agent Bot")
-        st.info("તમારો આઈડિયા આપો — આપણો Autonomous Agent GitHub પરથી કોડ વાંચશે, AI Council સાથે ચર્ચા કરશે, સેલ્ફ-હિલિંગ કોડ લૂપથી Syntax ચેક અને ફિક્સ કરશે અને ડાયરેક્ટ અપગ્રેડ આપશે.")
+        st.info("તમારો આઈડિયા આપો — આપણો Autonomous Agent GitHub અને વેબ સ્કેન કરીને, Multi-AI Council સાથે ચર્ચા કરશે, સેલ્ફ-હિલિંગ કોડ લૂપથી Syntax ચેક અને ફિક્સ કરશે અને ડાયરેક્ટ અપગ્રેડ આપશે.")
 
         # 1. GitHub Live Upgrade Monitor
         with st.expander("📊 GitHub Live Upgrade Monitor (Last 5 Commits)", expanded=False):
@@ -554,12 +600,14 @@ elif st.session_state.page == "🛠️ Developer & Upgrade":
                     for c in commits:
                         st.markdown(f"- **{c.commit.message}** | *{c.commit.author.date.strftime('%d/%m/%Y %H:%M')}* (SHA: `{c.sha[:7]}`)")
                 except Exception:
-                    st.caption("ኮમિટ્સ લોડ કરવામાં મુશ્કેલી આવી.")
+                    st.caption("કોમિટ્સ લોડ કરવામાં મુશ્કેલી આવી.")
             else:
                 st.warning("GitHub Secrets સેટ નથી.")
 
-        # 2. Idea Input
+        # 2. Idea Input & Extra Options
         agent_idea = st.text_area("💡 તમારો Idea અથવા Upgrade કમાન્ડ લખો:", placeholder="દા.ત. એપમાં નવું ડેશબોર્ડ અથવા ડેટા એનાલિટિક્સ ટૂલ ઉમેરો...")
+        agent_url = st.text_input("🌐 રેફરન્સ વેબસાઈટ લિંક (Optional URL):", placeholder="https://example.com/docs")
+        use_google_search = st.checkbox("🔍 Live Google Search ચાલુ રાખો", value=True)
 
         if st.button("🚀 Agent Bot ચાલુ કરો", type="primary"):
             repo = get_github_repo()
@@ -571,11 +619,16 @@ elif st.session_state.page == "🛠️ Developer & Upgrade":
                 status = st.status("🤖 Autonomous Agent કામ કરી રહ્યો છે...", expanded=True)
                 
                 try:
-                    # Step 1: Read current app.py and recent commits
-                    status.update(label="Step 1/4: GitHub પરથી વર્તમાન કોડ અને કમિટ્સ વાંચી રહ્યા છીએ...", state="running")
+                    # Step 1: Read current app.py, recent commits and optional URL
+                    status.update(label="Step 1/4: GitHub અને રેફરન્સ વેબસાઈટ વાંચી રહ્યા છીએ...", state="running")
                     file_obj = repo.get_contents("app.py")
                     current_code = file_obj.decoded_content.decode("utf-8")
                     file_sha = file_obj.sha
+                    
+                    scraped_web_content = ""
+                    if agent_url.strip():
+                        status.write(f"🌐 વેબસાઈટ સ્કેન થઈ રહી છે: {agent_url}")
+                        scraped_web_content = read_website(agent_url.strip())
                     
                     recent_commits_text = ""
                     try:
@@ -584,18 +637,19 @@ elif st.session_state.page == "🛠️ Developer & Upgrade":
                     except Exception:
                         pass
                     
-                    status.write("✅ કોડ সফল રીતે લોડ થઈ ગયો!")
+                    status.write("✅ કોડ અને ડેટા સફ્લતાપૂર્વક લોડ થઈ ગયા!")
 
                     # Step 2: Multi-AI Discussion & Architecture Plan
                     status.update(label="Step 2/4: Multi-AI Council (Gemini + OpenRouter) આર્કિટેક્ચર પ્લાન બનાવી રહ્યા છે...", state="running")
                     council_prompt = f"""
                     યુઝરનો આઈડિયા: {agent_idea}
+                    વેબસાઈટ રેફરન્સ ડેટા: {scraped_web_content[:2000]}
                     વર્તમાન કોડની સાઈઝ: {len(current_code)} characters
                     છેલ્લા કમિટ્સ: {recent_commits_text}
                     
                     તું એક 'Autonomous AI Architect' છે. આ આઈડિયાને અમલમાં મૂકવા માટે વિગતવાર પ્લાન અને અપગ્રેડેડ કોડની બ્લૂપ્રિન્ટ ગુજરાતીમાં અને Python કોડ ફોર્મેટમાં તૈયાર કર.
                     """
-                    plan_gemini = client.models.generate_content(model=MODEL, contents=council_prompt).text
+                    plan_gemini = smart_generate(council_prompt, use_search=use_google_search).text
                     plan_openrouter = call_openrouter("deepseek/deepseek-r1:free", f"Optimize and design python code for app.py based on: {agent_idea}")
                     
                     status.write("✅ AI Council પ્લાન તૈયાર!")
@@ -616,14 +670,15 @@ elif st.session_state.page == "🛠️ Developer & Upgrade":
                         {current_code}
                         
                         યુઝરનો અપગ્રેડ આઈડિયા: {agent_idea}
+                        વેબસાઈટ રેફરન્સ: {scraped_web_content[:1500]}
                         AI Council પ્લાન: {plan_gemini}
                         
                         કડક નિયમો:
                         1. MODEL હંમેશા "gemini-3.5-flash-lite" જ રાખવું.
-                        2. જૂના કોઈ ફીચર (જેવા કે chat history, memory, ui_style, વગેરે) તૂટવા કે નીકળવા ન જોઈએ.
+                        2. જૂના કોઈ ફીચર (જેવા કે chat history, memory, ui_style, smart_generate, read_website વગેરે) તૂટવા કે નીકળવા ન જોઈએ.
                         3. કોઈ પણ ```python કે ``` માર્કડાઉન ટેગ વગર માત્ર શુદ્ધ Python કોડ જ આપજે.
                         """
-                        raw_new_code = client.models.generate_content(model=MODEL, contents=upgrade_prompt).text
+                        raw_new_code = smart_generate(upgrade_prompt, use_search=use_google_search).text
                         cleaned_code = clean_python_code(raw_new_code)
                         
                         valid, msg = validate_python_syntax(cleaned_code)
@@ -633,7 +688,6 @@ elif st.session_state.page == "🛠️ Developer & Upgrade":
                             syntax_msg = msg
                             break
                         else:
-                            # Self-Healing prompt injection for next attempt
                             current_code = cleaned_code + f"\n# Fix previous syntax error: {msg}"
                             syntax_msg = msg
 
@@ -645,7 +699,7 @@ elif st.session_state.page == "🛠️ Developer & Upgrade":
                     # Step 4: Audit & Save to Session State
                     status.update(label="Step 4/4: ફાઈનલ સિક્યુરિટી અને સ્ટેટ સેવિંગ...", state="running")
                     audit_prompt = f"આ Python કોડનો ટૂંકો Security Audit રિપોર્ટ ગુજરાતીમાં આપો:\n{new_code[:8000]}"
-                    audit_report = client.models.generate_content(model=MODEL, contents=audit_prompt).text
+                    audit_report = smart_generate(audit_prompt).text
 
                     st.session_state["agent_new_code"] = new_code
                     st.session_state["agent_file_sha"] = file_sha
@@ -722,12 +776,12 @@ elif st.session_state.page == "🛠️ Developer & Upgrade":
                         2. જૂના કોઈ ફીચર તૂટવા ન જોઈએ.
                         3. કોઈ પણ ```python કે ``` માર્કડાઉન ટેગ વગર માત્ર શુદ્ધ Python કોડ જ આપજે.
                         """
-                        raw_new_code = client.models.generate_content(model=MODEL, contents=upgrade_prompt).text
+                        raw_new_code = smart_generate(upgrade_prompt, use_search=True).text
                         new_code = clean_python_code(raw_new_code)
 
                         is_valid, syntax_msg = validate_python_syntax(new_code)
                         audit_prompt = f"આ Python કોડનો ટૂંકો Security Audit રિપોર્ટ ગુજરાતીમાં આપો:\n{new_code[:8000]}"
-                        audit_report = client.models.generate_content(model=MODEL, contents=audit_prompt).text
+                        audit_report = smart_generate(audit_prompt).text
 
                         st.session_state["new_code"] = new_code
                         st.session_state["file_sha"] = file_obj.sha
@@ -800,7 +854,7 @@ elif st.session_state.page == "🌐 24/7 AI News":
             2. 💡 મારા Self-Evolving AI માટે અપગ્રેડ સૂચના
             """
             try:
-                news_report = client.models.generate_content(model=MODEL, contents=news_prompt).text
+                news_report = smart_generate(news_prompt, use_search=True).text
                 st.markdown(news_report)
             except Exception:
                 st.error("⚠️ રિપોર્ટ બનાવવામાં મુશ્કેલી આવી છે.")
@@ -872,7 +926,7 @@ elif st.session_state.page == "🧪 Evolution & Invention Lab":
                 2. 'Benchmarking' (પરફોર્મન્સ સુધારવા માટેની સૂચનાઓ) આપો.
                 """
                 try:
-                    analysis_report = client.models.generate_content(model=MODEL, contents=analysis_prompt).text
+                    analysis_report = smart_generate(analysis_prompt).text
                     st.markdown(analysis_report)
                 except Exception:
                     st.error("⚠️ પેપર્સનું વિશ્લેષણ કરવામાં મુશ્કેલી આવી છે.")
@@ -896,7 +950,7 @@ elif st.session_state.page == "🧪 Evolution & Invention Lab":
                     ગુજરાતીમાં અત્યંત સ્પષ્ટ અને પ્રોફેશનલ ફોર્મેટમાં આપો.
                     """
                     try:
-                        inv_res = client.models.generate_content(model=MODEL, contents=inv_prompt).text
+                        inv_res = smart_generate(inv_prompt, use_search=True).text
                         st.markdown(inv_res)
                     except Exception:
                         st.error("⚠️ ઇન્વેન્શન રિપોર્ટ બનાવવામાં મુશ્કેલી આવી છે.")
@@ -919,7 +973,7 @@ elif st.session_state.page == "🧪 Evolution & Invention Lab":
                     સચોટ ગુજરાતીમાં વિશ્લેષણ કરો.
                     """
                     try:
-                        sim_res = client.models.generate_content(model=MODEL, contents=sim_prompt).text
+                        sim_res = smart_generate(sim_prompt, use_search=True).text
                         st.markdown(sim_res)
                     except Exception:
                         st.error("⚠️ સિમ્યુલેશન રિપોર્ટ તૈયાર કરવામાં મુશ્કેલી આવી છે.")
