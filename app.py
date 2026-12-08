@@ -459,7 +459,8 @@ if st.session_state.page == "💬 Personal Chat":
                 "⚡ Fast All-Rounder",
                 "🏛️ Top 5 AI Council + Master Judge",
                 "🧠 Deep Thinking Engine",
-                "🔍 Live Internet Deep Research"
+                "🔍 Live Internet Deep Research",
+                "🧠 AGI-Style Deep Internet Agent (Autonomous Research)"
             ]
         )
         uploaded_img = st.file_uploader("📷 Vision (ફોટો અપલોડ કરો)", type=["png", "jpg", "jpeg"])
@@ -586,6 +587,73 @@ if st.session_state.page == "💬 Personal Chat":
                             """
                             contents.append(q_prompt)
                             final_ans = smart_generate(contents, use_search=True).text
+                            st.markdown(final_ans)
+
+                        elif mode == "🧠 AGI-Style Deep Internet Agent (Autonomous Research)":
+                            user_task = prompt if prompt else "ઓડિયો પ્રશ્ન અથવા રિસર્ચ ટાસ્ક"
+                            with st.status("🧠 AGI-Style Autonomous Agent is working...", expanded=True) as status:
+                                st.write("📌 **Step 1/4: Planning & Deconstructing Task...**")
+                                plan_prompt = f"""
+                                You are an advanced AGI Research Agent. Analyze the following user task/question:
+                                "{user_task}"
+                                
+                                Break this down into exactly 3 distinct, deep, and targeted search sub-queries to gather comprehensive information from the internet.
+                                Return ONLY a valid JSON list of 3 strings, e.g., ["query 1", "query 2", "query 3"]. No extra text.
+                                """
+                                try:
+                                    plan_response = smart_generate(plan_prompt, use_search=False).text
+                                    clean_json = plan_response.strip().replace("```json", "").replace("```", "").strip()
+                                    sub_queries = json.loads(clean_json)
+                                except Exception:
+                                    sub_queries = [
+                                        f"{user_task} overview and details",
+                                        f"{user_task} latest updates and news",
+                                        f"{user_task} analysis and technical aspects"
+                                    ]
+                                st.write(f"✅ Generated Sub-Queries: `{sub_queries}`")
+
+                                st.write("🌐 **Step 2/4: Deep Internet Scan (Parallel Search Execution)...**")
+                                def fetch_search_data(q):
+                                    try:
+                                        res = smart_generate(f"Search and provide detailed technical and factual data regarding: {q}", use_search=True).text
+                                        return f"Query: {q}\nFindings:\n{res}"
+                                    except Exception as e:
+                                        return f"Query: {q}\nError fetching data: {str(e)}"
+
+                                raw_findings = []
+                                with concurrent.futures.ThreadPoolExecutor(max_workers=3) as executor:
+                                    futures = [executor.submit(fetch_search_data, q) for q in sub_queries]
+                                    for future in concurrent.futures.as_completed(futures):
+                                        raw_findings.append(future.result())
+                                st.write("✅ Internet scan completed across multiple threads.")
+
+                                st.write("🔍 **Step 3/4: Self-Critique & Verification...**")
+                                combined_raw_data = "\n\n---\n\n".join(raw_findings)
+                                critique_prompt = f"""
+                                Review the gathered findings for the user task: "{user_task}"
+                                Gathered Data:
+                                {combined_raw_data}
+                                Evaluate if any crucial information is missing, outdated, or unclear. 
+                                If a gap is found, write ONE highly targeted supplementary search query to fill the gap. If no gap is found, reply with "NO_GAP".
+                                """
+                                critique_result = smart_generate(critique_prompt, use_search=False).text
+                                if "NO_GAP" not in critique_result and len(critique_result.strip()) > 5:
+                                    st.write("⚠️ Gap detected. Running supplementary verification search...")
+                                    extra_search = smart_generate(f"Find missing details for: {critique_result}", use_search=True).text
+                                    combined_raw_data += f"\n\nAdditional Verified Data:\n{extra_search}"
+                                else:
+                                    st.write("✅ Verification passed successfully. Data is solid.")
+
+                                st.write("📝 **Step 4/4: Final Master Synthesis & Formatting...**")
+                                synthesis_prompt = f"""
+                                {base_context}
+                                You are an expert AGI Research Assistant. Based on all the verified internet research and data below, provide a comprehensive, highly accurate, well-structured, step-by-step final report in Gujarati language addressing the user's original task: "{user_task}".
+                                Research Data:
+                                {combined_raw_data}
+                                Ensure the response is detailed, professional, easy to read with bullet points, and includes factual insights.
+                                """
+                                final_ans = smart_generate(synthesis_prompt, use_search=False).text
+                                status.update(label="🎉 AGI Deep Research Completed Successfully!", state="complete", expanded=False)
                             st.markdown(final_ans)
 
                         else:
