@@ -16,7 +16,7 @@ from github import Github
 from gtts import gTTS
 
 # --- પેજ સેટિંગ ---
-st.set_page_config(page_title="All-Rounder AI v4.2", page_icon="🧠", layout="centered")
+st.set_page_config(page_title="All-Rounder AI v4.3", page_icon="🧠", layout="centered")
 
 # --- સુરક્ષિત Gemini-Style UI અને Scroll Fix CSS (Static Only) ---
 st.markdown("""
@@ -184,24 +184,162 @@ def save_memory(mem):
     except Exception:
         pass
 
-# --- Chat History Functions ---
+# --- Full Chat History Functions ---
 def load_history():
-    if os.path.exists(HISTORY_FILE):
+    history = []
+
+    # First try GitHub backup
+    try:
+        repo = get_github_repo()
+        if repo:
+            try:
+                file_obj = repo.get_contents(HISTORY_FILE)
+                data = json.loads(file_obj.decoded_content.decode("utf-8"))
+                if isinstance(data, list):
+                    history = data
+            except Exception:
+                pass
+    except Exception:
+        pass
+
+    # Fallback to local file
+    if not history and os.path.exists(HISTORY_FILE):
         try:
             with open(HISTORY_FILE, "r", encoding="utf-8") as f:
                 data = json.load(f)
                 if isinstance(data, list):
-                    return [c for c in data if isinstance(c, dict) and "title" in c and "messages" in c]
+                    history = data
         except Exception:
-            return []
-    return []
-    
+            history = []
+
+    # Keep old chats compatible and add IDs
+    for chat in history:
+        if not isinstance(chat, dict):
+            continue
+        if "id" not in chat:
+            chat["id"] = str(uuid.uuid4())
+        chat.setdefault("title", "જૂની ચેટ")
+        chat.setdefault("messages", [])
+        chat.setdefault("time", datetime.now().strftime("%d/%m %H:%M"))
+
+    return [c for c in history if isinstance(c, dict) and "messages" in c]
+
+
 def save_history(history):
+    content = json.dumps(history, ensure_ascii=False, indent=2)
+
+    # Always save locally
     try:
         with open(HISTORY_FILE, "w", encoding="utf-8") as f:
-            json.dump(history, f, ensure_ascii=False, indent=2)
+            f.write(content)
+    except Exception as e:
+        st.warning(f"Local history save error: {e}")
+
+    # Optional GitHub backup
+    try:
+        repo = get_github_repo()
+        if repo:
+            try:
+                file_obj = repo.get_contents(HISTORY_FILE)
+                repo.update_file(
+                    HISTORY_FILE,
+                    "Auto-save Chat History",
+                    content,
+                    file_obj.sha
+                )
+            except Exception:
+                repo.create_file(
+                    HISTORY_FILE,
+                    "Create Chat History",
+                    content
+                )
     except Exception:
         pass
+
+
+def save_active_chat():
+    messages = st.session_state.get("messages", [])
+    if not messages:
+        return
+
+    chat_id = st.session_state.get("active_chat_id")
+    history = st.session_state.get("chat_history", [])
+
+    chat = next((c for c in history if c.get("id") == chat_id), None)
+
+    if chat is None:
+        chat = {
+            "id": chat_id or str(uuid.uuid4()),
+            "title": messages[0].get("content", "નવી ચેટ")[:40],
+            "time": datetime.now().strftime("%d/%m %H:%M"),
+            "updated_at": datetime.now().isoformat(),
+            "messages": []
+        }
+        st.session_state.active_chat_id = chat["id"]
+        history.insert(0, chat)
+
+    chat["messages"] = list(messages)
+    chat["updated_at"] = datetime.now().isoformat()
+
+    if len(messages) > 0 and chat.get("title") in ("નવી ચેટ", "જૂની ચેટ", ""):
+        chat["title"] = messages[0].get("content", "નવી ચેટ")[:40]
+
+    # Move updated chat to top
+    history.sort(
+        key=lambda c: c.get("updated_at", ""),
+        reverse=True
+    )
+
+    st.session_state.chat_history = history
+    save_history(history)
+
+
+def start_new_chat():
+    save_active_chat()
+    st.session_state.messages = []
+    st.session_state.active_chat_id = str(uuid.uuid4())
+    st.session_state.page = "💬 Personal Chat"
+
+
+def open_chat(chat_id):
+    save_active_chat()
+    chat = next(
+        (c for c in st.session_state.chat_history if c.get("id") == chat_id),
+        None
+    )
+    if chat:
+        st.session_state.messages = list(chat.get("messages", []))
+        st.session_state.active_chat_id = chat_id
+        st.session_state.page = "💬 Personal Chat"
+
+
+def delete_chat(chat_id):
+    st.session_state.chat_history = [
+        c for c in st.session_state.chat_history
+        if c.get("id") != chat_id
+    ]
+
+    if st.session_state.get("active_chat_id") == chat_id:
+        st.session_state.messages = []
+        st.session_state.active_chat_id = str(uuid.uuid4())
+
+    save_history(st.session_state.chat_history)
+
+
+def export_chat_markdown(chat):
+    lines = [
+        f"# {chat.get('title', 'Chat')}",
+        f"તારીખ: {chat.get('time', '')}",
+        ""
+    ]
+
+    for msg in chat.get("messages", []):
+        role = "User" if msg.get("role") == "user" else "All-Rounder AI"
+        lines.append(f"## {role}")
+        lines.append(msg.get("content", ""))
+        lines.append("")
+
+    return "\n".join(lines)
 
 # --- કોડ ક્લીનિંગ અને Syntax વેલિડેશન ---
 def clean_python_code(raw_code):
@@ -225,6 +363,8 @@ if "messages" not in st.session_state:
     st.session_state.messages = []
 if "chat_history" not in st.session_state:
     st.session_state.chat_history = load_history()
+if "active_chat_id" not in st.session_state:
+    st.session_state.active_chat_id = str(uuid.uuid4())
 if "page" not in st.session_state:
     st.session_state.page = "💬 Personal Chat"
 
@@ -255,34 +395,28 @@ with c1:
         st.markdown("**🕒 Chat History**")
         if not st.session_state.chat_history:
             st.caption("કોઈ જૂની ચેટ નથી.")
-        for idx, chat in enumerate(st.session_state.chat_history):
-            hc1, hc2 = st.columns([4, 1])
+        for chat in st.session_state.chat_history:
+            cid = chat.get("id")
+            title = chat.get("title", "ચેટ")[:22]
+            hc1, hc2, hc3 = st.columns([3, 1, 1])
             with hc1:
-                if st.button(chat["title"][:22], key=f"load_chat_{idx}", use_container_width=True):
-                    st.session_state.messages = chat["messages"].copy()
-                    st.session_state.page = "💬 Personal Chat"
+                if st.button(title, key=f"load_chat_{cid}", use_container_width=True):
+                    open_chat(cid)
                     st.rerun()
             with hc2:
-                if st.button("🗑️", key=f"del_chat_{idx}"):
-                    st.session_state.chat_history.pop(idx)
-                    save_history(st.session_state.chat_history)
+                md_data = export_chat_markdown(chat)
+                st.download_button("📥", data=md_data, file_name=f"chat_{cid[:6]}.md", mime="text/markdown", key=f"dl_chat_{cid}")
+            with hc3:
+                if st.button("🗑️", key=f"del_chat_{cid}"):
+                    delete_chat(cid)
                     st.rerun()
 
 with c2:
-    st.markdown("<h4 style='text-align:center; margin:0; padding-top:6px; color:#4285F4;'>All-Rounder AI (v4.2)</h4>", unsafe_allow_html=True)
+    st.markdown("<h4 style='text-align:center; margin:0; padding-top:6px; color:#4285F4;'>All-Rounder AI (v4.3)</h4>", unsafe_allow_html=True)
 
 with c3:
     if st.button("➕", help="New Chat", use_container_width=True):
-        if st.session_state.messages:
-            first_q = st.session_state.messages[0]["content"][:30]
-            st.session_state.chat_history.insert(0, {
-                "title": first_q,
-                "time": datetime.now().strftime("%d/%m %H:%M"),
-                "messages": st.session_state.messages.copy()
-            })
-            save_history(st.session_state.chat_history)
-        st.session_state.messages = []
-        st.session_state.page = "💬 Personal Chat"
+        start_new_chat()
         st.rerun()
 
 st.divider()
@@ -447,6 +581,7 @@ if st.session_state.page == "💬 Personal Chat":
                         st.markdown(final_ans)
 
         st.session_state.messages.append({"role": "assistant", "content": final_ans})
+        save_active_chat()
 
 # ================= PAGE 2: DEVELOPER & SELF-UPGRADE =================
 elif st.session_state.page == "🛠️ Developer & Upgrade":
@@ -606,7 +741,7 @@ elif st.session_state.page == "🧠 Memory & Knowledge Graph":
 
 # ================= PAGE 5: EVOLUTION & INVENTION LAB =================
 elif st.session_state.page == "🧪 Evolution & Invention Lab":
-    st.subheader("🧪 Evolution & Invention Lab (v4.2)")
+    st.subheader("🧪 Evolution & Invention Lab (v4.3)")
     
     tab1, tab2, tab3 = st.tabs([
         "🧬 Self-Evolution Lab",
