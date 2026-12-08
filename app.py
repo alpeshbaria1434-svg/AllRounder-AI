@@ -16,7 +16,7 @@ from github import Github
 from gtts import gTTS
 
 # --- પેજ સેટિંગ ---
-st.set_page_config(page_title="All-Rounder AI v4.3", page_icon="🧠", layout="centered")
+st.set_page_config(page_title="All-Rounder AI v4.4", page_icon="🧠", layout="centered")
 
 # --- સુરક્ષિત Gemini-Style UI અને Scroll Fix CSS (Static Only) ---
 st.markdown("""
@@ -448,7 +448,7 @@ with c1:
                     st.rerun()
 
 with c2:
-    st.markdown("<h4 style='text-align:center; margin:0; padding-top:6px; color:#4285F4;'>All-Rounder AI (v4.3)</h4>", unsafe_allow_html=True)
+    st.markdown("<h4 style='text-align:center; margin:0; padding-top:6px; color:#4285F4;'>All-Rounder AI (v4.4)</h4>", unsafe_allow_html=True)
 
 with c3:
     if st.button("➕", help="New Chat", use_container_width=True):
@@ -504,6 +504,7 @@ if st.session_state.page == "💬 Personal Chat":
     if prompt or audio_input:
         user_display = prompt if prompt else "🎤 (વોઈસ મેસેજ)"
         st.session_state.messages.append({"role": "user", "content": user_display})
+        save_active_chat()
         with st.chat_message("user"):
             st.markdown(user_display)
             if uploaded_img:
@@ -777,7 +778,7 @@ elif st.session_state.page == "🧠 Memory & Knowledge Graph":
 
 # ================= PAGE 5: EVOLUTION & INVENTION LAB =================
 elif st.session_state.page == "🧪 Evolution & Invention Lab":
-    st.subheader("🧪 Evolution & Invention Lab (v4.3)")
+    st.subheader("🧪 Evolution & Invention Lab (v4.4)")
     
     tab1, tab2, tab3 = st.tabs([
         "🧬 Self-Evolution Lab",
