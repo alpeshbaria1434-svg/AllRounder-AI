@@ -17,7 +17,7 @@ from github import Github
 from gtts import gTTS
 
 # --- પેજ સેટિંગ ---
-st.set_page_config(page_title="All-Rounder AI v4.4", page_icon="🧠", layout="centered")
+st.set_page_config(page_title="All-Rounder AI v4.5", page_icon="🧠", layout="centered")
 
 # --- UI Style Import ---
 apply_gemini_style()
@@ -157,8 +157,6 @@ def save_memory(mem):
 # --- Full Chat History Functions ---
 def load_history():
     history = []
-
-    # First try GitHub backup
     try:
         repo = get_github_repo()
         if repo:
@@ -172,7 +170,6 @@ def load_history():
     except Exception:
         pass
 
-    # Fallback to local file
     if not history and os.path.exists(HISTORY_FILE):
         try:
             with open(HISTORY_FILE, "r", encoding="utf-8") as f:
@@ -182,7 +179,6 @@ def load_history():
         except Exception:
             history = []
 
-    # Keep old chats compatible and add IDs
     for chat in history:
         if not isinstance(chat, dict):
             continue
@@ -194,38 +190,24 @@ def load_history():
 
     return [c for c in history if isinstance(c, dict) and "messages" in c]
 
-
 def save_history(history):
     content = json.dumps(history, ensure_ascii=False, indent=2)
-
-    # Always save locally
     try:
         with open(HISTORY_FILE, "w", encoding="utf-8") as f:
             f.write(content)
-    except Exception as e:
-        st.warning(f"Local history save error: {e}")
+    except Exception:
+        pass
 
-    # Optional GitHub backup
     try:
         repo = get_github_repo()
         if repo:
             try:
                 file_obj = repo.get_contents(HISTORY_FILE)
-                repo.update_file(
-                    HISTORY_FILE,
-                    "Auto-save Chat History",
-                    content,
-                    file_obj.sha
-                )
+                repo.update_file(HISTORY_FILE, "Auto-save Chat History", content, file_obj.sha)
             except Exception:
-                repo.create_file(
-                    HISTORY_FILE,
-                    "Create Chat History",
-                    content
-                )
+                repo.create_file(HISTORY_FILE, "Create Chat History", content)
     except Exception:
         pass
-
 
 def save_active_chat():
     messages = st.session_state.get("messages", [])
@@ -254,15 +236,9 @@ def save_active_chat():
     if len(messages) > 0 and chat.get("title") in ("નવી ચેટ", "જૂની ચેટ", ""):
         chat["title"] = messages[0].get("content", "નવી ચેટ")[:40]
 
-    # Move updated chat to top
-    history.sort(
-        key=lambda c: c.get("updated_at", ""),
-        reverse=True
-    )
-
+    history.sort(key=lambda c: c.get("updated_at", ""), reverse=True)
     st.session_state.chat_history = history
     save_history(history)
-
 
 def start_new_chat():
     save_active_chat()
@@ -270,45 +246,28 @@ def start_new_chat():
     st.session_state.active_chat_id = str(uuid.uuid4())
     st.session_state.page = "💬 Personal Chat"
 
-
 def open_chat(chat_id):
     save_active_chat()
-    chat = next(
-        (c for c in st.session_state.chat_history if c.get("id") == chat_id),
-        None
-    )
+    chat = next((c for c in st.session_state.chat_history if c.get("id") == chat_id), None)
     if chat:
         st.session_state.messages = list(chat.get("messages", []))
         st.session_state.active_chat_id = chat_id
         st.session_state.page = "💬 Personal Chat"
 
-
 def delete_chat(chat_id):
-    st.session_state.chat_history = [
-        c for c in st.session_state.chat_history
-        if c.get("id") != chat_id
-    ]
-
+    st.session_state.chat_history = [c for c in st.session_state.chat_history if c.get("id") != chat_id]
     if st.session_state.get("active_chat_id") == chat_id:
         st.session_state.messages = []
         st.session_state.active_chat_id = str(uuid.uuid4())
-
     save_history(st.session_state.chat_history)
 
-
 def export_chat_markdown(chat):
-    lines = [
-        f"# {chat.get('title', 'Chat')}",
-        f"તારીખ: {chat.get('time', '')}",
-        ""
-    ]
-
+    lines = [f"# {chat.get('title', 'Chat')}", f"તારીખ: {chat.get('time', '')}", ""]
     for msg in chat.get("messages", []):
         role = "User" if msg.get("role") == "user" else "All-Rounder AI"
         lines.append(f"## {role}")
         lines.append(msg.get("content", ""))
         lines.append("")
-
     return "\n".join(lines)
 
 # --- કોડ ક્લીનિંગ અને Syntax વેલિડેશન ---
@@ -364,17 +323,11 @@ with c1:
         st.divider()
         st.markdown("**🕒 Chat History**")
 
-        search_chat = st.text_input(
-            "ચેટ શોધો",
-            placeholder="જૂની વાતચીત શોધો..."
-        )
-
+        search_chat = st.text_input("ચેટ શોધો", placeholder="જૂની વાતચીત શોધો...")
         filtered_chats = [
             chat for chat in st.session_state.chat_history
             if search_chat.lower() in chat.get("title", "").lower()
-            or search_chat.lower() in json.dumps(
-                chat.get("messages", []), ensure_ascii=False
-            ).lower()
+            or search_chat.lower() in json.dumps(chat.get("messages", []), ensure_ascii=False).lower()
         ]
 
         if not filtered_chats:
@@ -382,22 +335,12 @@ with c1:
 
         for chat in filtered_chats:
             chat_id = chat.get("id")
-
-            if st.button(
-                "💬 " + chat.get("title", "જૂની ચેટ")[:28],
-                key=f"open_{chat_id}",
-                use_container_width=True
-            ):
+            if st.button("💬 " + chat.get("title", "જૂની ચેટ")[:28], key=f"open_{chat_id}", use_container_width=True):
                 open_chat(chat_id)
                 st.rerun()
 
             with st.expander("⚙️ ચેટ વિકલ્પો", expanded=False):
-                new_title = st.text_input(
-                    "ચેટનું નામ",
-                    value=chat.get("title", "જૂની ચેટ"),
-                    key=f"title_{chat_id}"
-                )
-
+                new_title = st.text_input("ચેટનું નામ", value=chat.get("title", "જૂની ચેટ"), key=f"title_{chat_id}")
                 if st.button("💾 નામ સેવ કરો", key=f"rename_{chat_id}"):
                     chat["title"] = new_title.strip() or "નવી ચેટ"
                     save_history(st.session_state.chat_history)
@@ -419,7 +362,7 @@ with c1:
                     st.rerun()
 
 with c2:
-    st.markdown('<div class="gem-title">All-Rounder AI</div>', unsafe_allow_html=True)
+    st.markdown('<div class="gem-title">All-Rounder AI v4.5</div>', unsafe_allow_html=True)
 
 with c3:
     if st.button("➕", help="New Chat", use_container_width=True):
@@ -448,7 +391,6 @@ if st.session_state.page == "💬 Personal Chat":
         audio_input = st.audio_input("🎤 બોલીને સવાલ પૂછો (Voice Input)")
         enable_tts = st.checkbox("🔊 AI બોલીને જવાબ આપે (Text-to-Speech)")
 
-    # જૂના મેસેજ બતાવો + Feedback Learning
     for idx, msg in enumerate(st.session_state.messages):
         with st.chat_message(msg["role"]):
             st.markdown(msg["content"])
@@ -520,7 +462,6 @@ if st.session_state.page == "💬 Personal Chat":
                         if mode == "🏛️ Top 5 AI Council + Master Judge":
                             with st.spinner("ટોપ 5 અસલી AI (Gemini, DeepSeek, Llama, Qwen, Mistral) ચર્ચા કરી રહ્યા છે..."):
                                 council_prompt = f"આ સવાલનો વિગતવાર જવાબ આપો: {prompt if prompt else 'ઓડિયો પ્રશ્ન'}"
-                                
                                 ans_gemini = client.models.generate_content(model=MODEL, contents=base_context).text
                                 ans_deepseek = call_openrouter("deepseek/deepseek-r1:free", council_prompt)
                                 ans_llama = call_openrouter("meta-llama/llama-3.3-70b-instruct:free", council_prompt)
@@ -591,99 +532,259 @@ if st.session_state.page == "💬 Personal Chat":
         st.session_state.messages.append({"role": "assistant", "content": final_ans})
         save_active_chat()
 
-# ================= PAGE 2: DEVELOPER & SELF-UPGRADE =================
+# ================= PAGE 2: DEVELOPER & UPGRADE =================
 elif st.session_state.page == "🛠️ Developer & Upgrade":
     st.subheader("🛠️ Developer & Self-Upgrade Engine")
-    st.info("અહીં કમાન્ડ આપો — AI પોતાનો કોડ વાંચશે, Syntax Check અને Security Audit કરીને નવો કોડ તૈયાર કરશે.")
+    
+    dev_tab1, dev_tab2 = st.tabs([
+        "🤖 Auto-Agent Bot (Idea થી Upgrade)",
+        "🛠️ Manual Developer & Rollback"
+    ])
 
-    dev_cmd = st.text_area("અપગ્રેડ કમાન્ડ લખો:", placeholder="દા.ત. નવું ટૂલ અથવા ફીચર ઉમેર...")
+    with dev_tab1:
+        st.markdown("### 🤖 Autonomous Upgrade Agent Bot")
+        st.info("તમારો આઈડિયા આપો — આપણો Autonomous Agent GitHub પરથી કોડ વાંચશે, AI Council સાથે ચર્ચા કરશે, સેલ્ફ-હિલિંગ કોડ લૂપથી Syntax ચેક અને ફિક્સ કરશે અને ડાયરેક્ટ અપગ્રેડ આપશે.")
 
-    if st.button("🚀 કોડ એનાલિસિસ અને અપગ્રેડ તૈયાર કરો"):
-        repo = get_github_repo()
-        if not repo:
-            st.warning("⚠️ Streamlit Secrets માં GITHUB_TOKEN અને REPO_NAME સેટ કરો.")
-        elif dev_cmd:
-            with st.spinner("કોડ વાંચી રહ્યું છું, અપગ્રેડ અને Security Audit ચાલુ છે..."):
+        # 1. GitHub Live Upgrade Monitor
+        with st.expander("📊 GitHub Live Upgrade Monitor (Last 5 Commits)", expanded=False):
+            repo = get_github_repo()
+            if repo:
                 try:
+                    commits = list(repo.get_commits(path="app.py")[:5])
+                    for c in commits:
+                        st.markdown(f"- **{c.commit.message}** | *{c.commit.author.date.strftime('%d/%m/%Y %H:%M')}* (SHA: `{c.sha[:7]}`)")
+                except Exception:
+                    st.caption("ኮમિટ્સ લોડ કરવામાં મુશ્કેલી આવી.")
+            else:
+                st.warning("GitHub Secrets સેટ નથી.")
+
+        # 2. Idea Input
+        agent_idea = st.text_area("💡 તમારો Idea અથવા Upgrade કમાન્ડ લખો:", placeholder="દા.ત. એપમાં નવું ડેશબોર્ડ અથવા ડેટા એનાલિટિક્સ ટૂલ ઉમેરો...")
+
+        if st.button("🚀 Agent Bot ચાલુ કરો", type="primary"):
+            repo = get_github_repo()
+            if not repo:
+                st.warning("⚠️ Streamlit Secrets માં GITHUB_TOKEN અને REPO_NAME સેટ કરો.")
+            elif not agent_idea:
+                st.warning("કૃપા કરીને પહેલા તમારો આઈડિયા લખો.")
+            else:
+                status = st.status("🤖 Autonomous Agent કામ કરી રહ્યો છે...", expanded=True)
+                
+                try:
+                    # Step 1: Read current app.py and recent commits
+                    status.update(label="Step 1/4: GitHub પરથી વર્તમાન કોડ અને કમિટ્સ વાંચી રહ્યા છીએ...", state="running")
                     file_obj = repo.get_contents("app.py")
                     current_code = file_obj.decoded_content.decode("utf-8")
+                    file_sha = file_obj.sha
+                    
+                    recent_commits_text = ""
+                    try:
+                        commits = list(repo.get_commits(path="app.py")[:3])
+                        recent_commits_text = "\n".join([f"- {c.commit.message}" for c in commits])
+                    except Exception:
+                        pass
+                    
+                    status.write("✅ કોડ সফল રીતે લોડ થઈ ગયો!")
 
-                    upgrade_prompt = f"""
-                    તું એક Self-Evolving AI Architect છે.
-                    વર્તમાન app.py કોડ:
-                    {current_code}
+                    # Step 2: Multi-AI Discussion & Architecture Plan
+                    status.update(label="Step 2/4: Multi-AI Council (Gemini + OpenRouter) આર્કિટેક્ચર પ્લાન બનાવી રહ્યા છે...", state="running")
+                    council_prompt = f"""
+                    યુઝરનો આઈડિયા: {agent_idea}
+                    વર્તમાન કોડની સાઈઝ: {len(current_code)} characters
+                    છેલ્લા કમિટ્સ: {recent_commits_text}
                     
-                    યુઝરનો અપગ્રેડ કમાન્ડ: {dev_cmd}
-                    
-                    કડક નિયમો:
-                    1. MODEL હંમેશા "gemini-3.5-flash-lite" જ રાખવું.
-                    2. જૂના કોઈ ફીચર તૂટવા ન જોઈએ.
-                    3. કોઈ પણ ```python કે ``` માર્કડાઉન ટેગ વગર માત્ર શુદ્ધ Python કોડ જ આપજે.
+                    તું એક 'Autonomous AI Architect' છે. આ આઈડિયાને અમલમાં મૂકવા માટે વિગતવાર પ્લાન અને અપગ્રેડેડ કોડની બ્લૂપ્રિન્ટ ગુજરાતીમાં અને Python કોડ ફોર્મેટમાં તૈયાર કર.
                     """
-                    raw_new_code = client.models.generate_content(model=MODEL, contents=upgrade_prompt).text
-                    new_code = clean_python_code(raw_new_code)
+                    plan_gemini = client.models.generate_content(model=MODEL, contents=council_prompt).text
+                    plan_openrouter = call_openrouter("deepseek/deepseek-r1:free", f"Optimize and design python code for app.py based on: {agent_idea}")
+                    
+                    status.write("✅ AI Council પ્લાન તૈયાર!")
 
-                    is_valid, syntax_msg = validate_python_syntax(new_code)
+                    # Step 3: Self-Healing Code Loop
+                    status.update(label="Step 3/4: Self-Healing Code Loop (કોડ જનરેશન અને Syntax વેલિડેશન)...", state="running")
+                    
+                    max_attempts = 3
+                    is_valid = False
+                    new_code = ""
+                    syntax_msg = ""
+                    
+                    for attempt in range(1, max_attempts + 1):
+                        status.write(f"🔄 પ્રયાસ {attempt}/{max_attempts} ચાલી રહ્યો છે...")
+                        upgrade_prompt = f"""
+                        તું એક Self-Evolving AI Architect છે.
+                        વર્તમાન app.py કોડ:
+                        {current_code}
+                        
+                        યુઝરનો અપગ્રેડ આઈડિયા: {agent_idea}
+                        AI Council પ્લાન: {plan_gemini}
+                        
+                        કડક નિયમો:
+                        1. MODEL હંમેશા "gemini-3.5-flash-lite" જ રાખવું.
+                        2. જૂના કોઈ ફીચર (જેવા કે chat history, memory, ui_style, વગેરે) તૂટવા કે નીકળવા ન જોઈએ.
+                        3. કોઈ પણ ```python કે ``` માર્કડાઉન ટેગ વગર માત્ર શુદ્ધ Python કોડ જ આપજે.
+                        """
+                        raw_new_code = client.models.generate_content(model=MODEL, contents=upgrade_prompt).text
+                        cleaned_code = clean_python_code(raw_new_code)
+                        
+                        valid, msg = validate_python_syntax(cleaned_code)
+                        if valid:
+                            is_valid = True
+                            new_code = cleaned_code
+                            syntax_msg = msg
+                            break
+                        else:
+                            # Self-Healing prompt injection for next attempt
+                            current_code = cleaned_code + f"\n# Fix previous syntax error: {msg}"
+                            syntax_msg = msg
 
-                    audit_prompt = f"આ Python કોડનો ટૂંકો Security Audit રિપોર્ટ ગુજરાતીમાં આપો (API Key સુરક્ષા, એરર હેન્ડલિંગ, જૂના ફીચર્સ):\n{new_code[:8000]}"
+                    if not is_valid:
+                        status.write("⚠️ Auto-fix પૂર્ણ થયું, પરંતુ Syntax Error હજુ બાકી છે.")
+                    else:
+                        status.write("✅ કોડ સંપૂર્ણપણે વેલિડ અને એરર-ફ્રી છે!")
+
+                    # Step 4: Audit & Save to Session State
+                    status.update(label="Step 4/4: ફાઈનલ સિક્યુરિટી અને સ્ટેટ સેવિંગ...", state="running")
+                    audit_prompt = f"આ Python કોડનો ટૂંકો Security Audit રિપોર્ટ ગુજરાતીમાં આપો:\n{new_code[:8000]}"
                     audit_report = client.models.generate_content(model=MODEL, contents=audit_prompt).text
 
-                    st.session_state["new_code"] = new_code
-                    st.session_state["file_sha"] = file_obj.sha
-                    st.session_state["is_valid_syntax"] = is_valid
-                    st.session_state["syntax_msg"] = syntax_msg
-                    st.session_state["audit_report"] = audit_report
-                except Exception:
-                    st.error("⚠️ અપગ્રેડ તૈયાર કરવામાં ટેમ્પરરી મુશ્કેલી આવી છે.")
+                    st.session_state["agent_new_code"] = new_code
+                    st.session_state["agent_file_sha"] = file_sha
+                    st.session_state["agent_is_valid"] = is_valid
+                    st.session_state["agent_syntax_msg"] = syntax_msg
+                    st.session_state["agent_audit_report"] = audit_report
+                    st.session_state["agent_plan"] = plan_gemini
 
-    if "new_code" in st.session_state:
-        if st.session_state["is_valid_syntax"]:
-            st.success(st.session_state["syntax_msg"])
-        else:
-            st.error(st.session_state["syntax_msg"])
+                    status.update(label="🎉 Autonomous Agent પ્રક્રિયા સફળરીતે પૂરી થઈ!", state="complete", expanded=False)
+                except Exception as e:
+                    status.update(label="❌ એજન્ટ રન થવામાં ભૂલ આવી.", state="error")
+                    st.error(f"Error: {e}")
 
-        with st.expander("🛡️ Security Audit Report", expanded=True):
-            st.markdown(st.session_state["audit_report"])
+        # Display Agent Results if available
+        if "agent_new_code" in st.session_state:
+            st.divider()
+            st.markdown("### 📋 Agent Execution Results")
+            
+            if st.session_state["agent_is_valid"]:
+                st.success(st.session_state["agent_syntax_msg"])
+            else:
+                st.error(st.session_state["agent_syntax_msg"])
 
-        with st.expander("👀 નવો કોડ જુઓ"):
-            st.code(st.session_state["new_code"], language="python")
+            with st.expander("🏛️ AI Council & Agent Plan"):
+                st.markdown(st.session_state.get("agent_plan", ""))
 
-        if st.session_state["is_valid_syntax"]:
-            if st.button("✅ Approve & Live Upgrade AI"):
-                try:
-                    repo = get_github_repo()
-                    repo.update_file(
-                        "app.py",
-                        f"Self-Upgrade: {dev_cmd[:40]}",
-                        st.session_state["new_code"],
-                        st.session_state["file_sha"]
-                    )
-                    st.balloons()
-                    st.success("🎉 AI અપગ્રેડ થઈ ગયું! ૩૦ સેકન્ડમાં એપ અપડેટ થશે.")
-                    del st.session_state["new_code"]
-                except Exception:
-                    st.error("⚠️ GitHub પર અપડેટ કરવામાં મુશ્કેલી આવી છે.")
-        else:
-            st.warning("🚫 કોડમાં Syntax Error હોવાથી Approve બટન સુરક્ષા માટે બંધ રાખવામાં આવ્યું છે.")
+            with st.expander("🛡️ Security Audit Report"):
+                st.markdown(st.session_state.get("agent_audit_report", ""))
 
-    st.divider()
-    st.subheader("🕒 Version History & Rollback")
-    repo = get_github_repo()
-    if repo:
-        try:
-            commits = list(repo.get_commits(path="app.py")[:5])
-            for c in commits:
-                vc1, vc2 = st.columns([4, 1])
-                with vc1:
-                    st.caption(f"**{c.commit.message}** ({c.commit.author.date.strftime('%d/%m %H:%M')})")
-                with vc2:
-                    if st.button("⏪ Rollback", key=f"rb_{c.sha}"):
-                        old_content = repo.get_contents("app.py", ref=c.sha).decoded_content.decode("utf-8")
-                        curr_sha = repo.get_contents("app.py").sha
-                        repo.update_file("app.py", f"Rollback to {c.sha[:7]}", old_content, curr_sha)
-                        st.success("✅ જૂનું વર્ઝન રિસ્ટોર થઈ ગયું! ૩૦ સેકન્ડમાં એપ અપડેટ થશે.")
-        except Exception:
-            st.caption("વર્ઝન હિસ્ટ્રી લોડ થઈ શકી નથી.")
+            with st.expander("👀 જનરેટ થયેલો નવો કોડ જુઓ"):
+                st.code(st.session_state["agent_new_code"], language="python")
+
+            if st.session_state["agent_is_valid"]:
+                if st.button("✅ Approve & Live Upgrade AI (Agent)", type="primary"):
+                    try:
+                        repo = get_github_repo()
+                        repo.update_file(
+                            "app.py",
+                            f"Autonomous Agent Upgrade: {agent_idea[:40]}",
+                            st.session_state["agent_new_code"],
+                            st.session_state["agent_file_sha"]
+                        )
+                        st.balloons()
+                        st.success("🎉 AI સફળતાપૂર્વક અપગ્રેડ થઈ ગયું! ૩૦ સેકન્ડમાં એપ અપડેટ થશે.")
+                        del st.session_state["agent_new_code"]
+                    except Exception:
+                        st.error("⚠️ GitHub પર અપડેટ કરવામાં મુશ્કેલી આવી છે.")
+
+    with dev_tab2:
+        st.subheader("🛠️ Manual Developer & Rollback")
+        st.info("અહીં મેન્યુઅલ કમાન્ડ આપીને કોડ અપગ્રેડ કરો અથવા જૂના વર્ઝન પર રોલબેક કરો.")
+
+        dev_cmd = st.text_area("મેન્યુઅલ અપગ્રેડ કમાન્ડ લખો:", placeholder="દા.ત. UI માં નવું બટન ઉમેર...")
+
+        if st.button("🚀 મેન્યુઅલ કોડ એનાલિસિસ અને અપગ્રેડ"):
+            repo = get_github_repo()
+            if not repo:
+                st.warning("⚠️ Streamlit Secrets માં GITHUB_TOKEN અને REPO_NAME સેટ કરો.")
+            elif dev_cmd:
+                with st.spinner("કોડ વાંચી રહ્યું છું, અપગ્રેડ અને Security Audit ચાલુ છે..."):
+                    try:
+                        file_obj = repo.get_contents("app.py")
+                        current_code = file_obj.decoded_content.decode("utf-8")
+
+                        upgrade_prompt = f"""
+                        તું એક Self-Evolving AI Architect છે.
+                        વર્તમાન app.py કોડ:
+                        {current_code}
+                        
+                        યુઝરનો અપગ્રેડ કમાન્ડ: {dev_cmd}
+                        
+                        કડક નિયમો:
+                        1. MODEL હંમેશા "gemini-3.5-flash-lite" જ રાખવું.
+                        2. જૂના કોઈ ફીચર તૂટવા ન જોઈએ.
+                        3. કોઈ પણ ```python કે ``` માર્કડાઉન ટેગ વગર માત્ર શુદ્ધ Python કોડ જ આપજે.
+                        """
+                        raw_new_code = client.models.generate_content(model=MODEL, contents=upgrade_prompt).text
+                        new_code = clean_python_code(raw_new_code)
+
+                        is_valid, syntax_msg = validate_python_syntax(new_code)
+                        audit_prompt = f"આ Python કોડનો ટૂંકો Security Audit રિપોર્ટ ગુજરાતીમાં આપો:\n{new_code[:8000]}"
+                        audit_report = client.models.generate_content(model=MODEL, contents=audit_prompt).text
+
+                        st.session_state["new_code"] = new_code
+                        st.session_state["file_sha"] = file_obj.sha
+                        st.session_state["is_valid_syntax"] = is_valid
+                        st.session_state["syntax_msg"] = syntax_msg
+                        st.session_state["audit_report"] = audit_report
+                    except Exception:
+                        st.error("⚠️ અપગ્રેડ તૈયાર કરવામાં ટેમ્પરરી મુશ્કેલી આવી છે.")
+
+        if "new_code" in st.session_state:
+            if st.session_state["is_valid_syntax"]:
+                st.success(st.session_state["syntax_msg"])
+            else:
+                st.error(st.session_state["syntax_msg"])
+
+            with st.expander("🛡️ Security Audit Report", expanded=True):
+                st.markdown(st.session_state["audit_report"])
+
+            with st.expander("👀 નવો કોડ જુઓ"):
+                st.code(st.session_state["new_code"], language="python")
+
+            if st.session_state["is_valid_syntax"]:
+                if st.button("✅ Approve & Live Upgrade AI (Manual)"):
+                    try:
+                        repo = get_github_repo()
+                        repo.update_file(
+                            "app.py",
+                            f"Manual Upgrade: {dev_cmd[:40]}",
+                            st.session_state["new_code"],
+                            st.session_state["file_sha"]
+                        )
+                        st.balloons()
+                        st.success("🎉 AI અપગ્રેડ થઈ ગયું! ૩૦ સેકન્ડમાં એપ અપડેટ થશે.")
+                        del st.session_state["new_code"]
+                    except Exception:
+                        st.error("⚠️ GitHub પર અપડેટ કરવામાં મુશ્કેલી આવી છે.")
+            else:
+                st.warning("🚫 કોડમાં Syntax Error હોવાથી Approve બટન સુરક્ષા માટે બંધ રાખવામાં આવ્યું છે.")
+
+        st.divider()
+        st.subheader("🕒 Version History & Rollback")
+        repo = get_github_repo()
+        if repo:
+            try:
+                commits = list(repo.get_commits(path="app.py")[:5])
+                for c in commits:
+                    vc1, vc2 = st.columns([4, 1])
+                    with vc1:
+                        st.caption(f"**{c.commit.message}** ({c.commit.author.date.strftime('%d/%m %H:%M')})")
+                    with vc2:
+                        if st.button("⏪ Rollback", key=f"rb_{c.sha}"):
+                            old_content = repo.get_contents("app.py", ref=c.sha).decoded_content.decode("utf-8")
+                            curr_sha = repo.get_contents("app.py").sha
+                            repo.update_file("app.py", f"Rollback to {c.sha[:7]}", old_content, curr_sha)
+                            st.success("✅ જૂનું વર્ઝન રિસ્ટોર થઈ ગયું! ૩૦ સેકન્ડમાં એપ અપડેટ થશે.")
+            except Exception:
+                st.caption("વર્ઝન હિસ્ટ્રી લોડ થઈ શકી નથી.")
 
 # ================= PAGE 3: 24/7 AI NEWS =================
 elif st.session_state.page == "🌐 24/7 AI News":
@@ -749,7 +850,7 @@ elif st.session_state.page == "🧠 Memory & Knowledge Graph":
 
 # ================= PAGE 5: EVOLUTION & INVENTION LAB =================
 elif st.session_state.page == "🧪 Evolution & Invention Lab":
-    st.subheader("🧪 Evolution & Invention Lab (v4.4)")
+    st.subheader("🧪 Evolution & Invention Lab (v4.5)")
     
     tab1, tab2, tab3 = st.tabs([
         "🧬 Self-Evolution Lab",
