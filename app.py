@@ -393,22 +393,58 @@ with c1:
         )
         st.divider()
         st.markdown("**🕒 Chat History**")
-        if not st.session_state.chat_history:
-            st.caption("કોઈ જૂની ચેટ નથી.")
-        for chat in st.session_state.chat_history:
-            cid = chat.get("id")
-            title = chat.get("title", "ચેટ")[:22]
-            hc1, hc2, hc3 = st.columns([3, 1, 1])
-            with hc1:
-                if st.button(title, key=f"load_chat_{cid}", use_container_width=True):
-                    open_chat(cid)
+
+        search_chat = st.text_input(
+            "ચેટ શોધો",
+            placeholder="જૂની વાતચીત શોધો..."
+        )
+
+        filtered_chats = [
+            chat for chat in st.session_state.chat_history
+            if search_chat.lower() in chat.get("title", "").lower()
+            or search_chat.lower() in json.dumps(
+                chat.get("messages", []), ensure_ascii=False
+            ).lower()
+        ]
+
+        if not filtered_chats:
+            st.caption("કોઈ ચેટ મળી નથી.")
+
+        for chat in filtered_chats:
+            chat_id = chat.get("id")
+
+            if st.button(
+                "💬 " + chat.get("title", "જૂની ચેટ")[:28],
+                key=f"open_{chat_id}",
+                use_container_width=True
+            ):
+                open_chat(chat_id)
+                st.rerun()
+
+            with st.expander("⚙️ ચેટ વિકલ્પો", expanded=False):
+                new_title = st.text_input(
+                    "ચેટનું નામ",
+                    value=chat.get("title", "જૂની ચેટ"),
+                    key=f"title_{chat_id}"
+                )
+
+                if st.button("💾 નામ સેવ કરો", key=f"rename_{chat_id}"):
+                    chat["title"] = new_title.strip() or "નવી ચેટ"
+                    save_history(st.session_state.chat_history)
+                    st.success("નામ સેવ થઈ ગયું.")
                     st.rerun()
-            with hc2:
-                md_data = export_chat_markdown(chat)
-                st.download_button("📥", data=md_data, file_name=f"chat_{cid[:6]}.md", mime="text/markdown", key=f"dl_chat_{cid}")
-            with hc3:
-                if st.button("🗑️", key=f"del_chat_{cid}"):
-                    delete_chat(cid)
+
+                if st.button("📤 Export Chat", key=f"export_{chat_id}"):
+                    st.download_button(
+                        "⬇️ Markdown ડાઉનલોડ",
+                        data=export_chat_markdown(chat),
+                        file_name=f"chat_{chat_id[:8]}.md",
+                        mime="text/markdown",
+                        key=f"download_{chat_id}"
+                    )
+
+                if st.button("🗑️ Delete Chat", key=f"delete_{chat_id}"):
+                    delete_chat(chat_id)
                     st.rerun()
 
 with c2:
