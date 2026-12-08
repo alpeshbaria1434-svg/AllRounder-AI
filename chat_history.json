@@ -3,7 +3,7 @@
     "id": "c7af40c9-4bf4-4bd7-9ff3-75ee8c18ce91",
     "title": "Hii",
     "time": "08/12 08:44",
-    "updated_at": "2026-12-08T08:44:16.150828",
+    "updated_at": "2026-12-08T08:44:30.349235",
     "messages": [
       {
         "role": "user",
@@ -12,6 +12,14 @@
       {
         "role": "assistant",
         "content": "Hello! How can I help you today?"
+      },
+      {
+        "role": "user",
+        "content": "શુ થયું "
+      },
+      {
+        "role": "assistant",
+        "content": "કાંઈ ખાસ નહીં! હું અહીં બધું બરાબર સંભાળી રહ્યો છું. \n\nતમે કેમ છો? આજે હું તમારી શું મદદ કરી શકું?"
       }
     ]
   }
