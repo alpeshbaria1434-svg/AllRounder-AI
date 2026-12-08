@@ -1,3 +1,4 @@
+from ui_style import apply_gemini_style
 import uuid
 import streamlit as st
 import json
@@ -18,39 +19,8 @@ from gtts import gTTS
 # --- પેજ સેટિંગ ---
 st.set_page_config(page_title="All-Rounder AI v4.4", page_icon="🧠", layout="centered")
 
-# --- સુરક્ષિત Gemini-Style UI અને Scroll Fix CSS (Static Only) ---
-st.markdown("""
-<style>
-html, body, .stApp, [data-testid="stAppViewContainer"] {
-    overscroll-behavior-y: contain !important;
-    overscroll-behavior: none !important;
-}
-[data-testid="stToolbarActions"], #MainMenu, footer {
-    display: none !important;
-}
-.block-container {
-    padding-top: 1rem !important;
-    padding-bottom: 2rem !important;
-}
-.gemini-greeting {
-    background: linear-gradient(90deg, #4285F4, #9B72CB, #D96570);
-    -webkit-background-clip: text;
-    -webkit-text-fill-color: transparent;
-    font-size: 2.1rem;
-    font-weight: 700;
-    text-align: center;
-    margin-top: 1.5rem;
-    margin-bottom: 0.4rem;
-    line-height: 1.3;
-}
-.gemini-sub {
-    text-align: center;
-    color: #666;
-    font-size: 0.95rem;
-    margin-bottom: 1.5rem;
-}
-</style>
-""", unsafe_allow_html=True)
+# --- UI Style Import ---
+apply_gemini_style()
 
 # --- API Keys & Config ---
 GEMINI_API_KEY = st.secrets["GEMINI_API_KEY"]
@@ -449,7 +419,7 @@ with c1:
                     st.rerun()
 
 with c2:
-    st.markdown("<h4 style='text-align:center; margin:0; padding-top:6px; color:#4285F4;'>All-Rounder AI (v4.4)</h4>", unsafe_allow_html=True)
+    st.markdown('<div class="gem-title">All-Rounder AI</div>', unsafe_allow_html=True)
 
 with c3:
     if st.button("➕", help="New Chat", use_container_width=True):
@@ -819,7 +789,7 @@ elif st.session_state.page == "🧪 Evolution & Invention Lab":
                     inv_prompt = f"""
                     યુઝરનો આઈડિયા/પ્રોબ્લેમ: {invention_idea}
                     તું એક 'Algorithm Inventor & Model Architect' છે. આના આધારે:
-                    1. 🧪 નવો અલ્ગોરિધम (New Algorithm Design)
+                    1. 🧪 નવો અલ્ગોરિધમ (New Algorithm Design)
                     2. 📐 આર્કિટેક્ચર બ્લૂપ્રિન્ટ (Architecture Blueprint)
                     3. 🔬 પ્રયોગ યોજના (Experiment Plan & Implementation Steps)
                     ગુજરાતીમાં અત્યંત સ્પષ્ટ અને પ્રોફેશનલ ફોર્મેટમાં આપો.
