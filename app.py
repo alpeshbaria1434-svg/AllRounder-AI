@@ -436,11 +436,12 @@ with c1:
 
                 if st.button("📤 Export Chat", key=f"export_{chat_id}"):
                     st.download_button(
-                        "⬇️ Markdown ડાઉનલોડ",
+                        label="📥 Export Chat",
                         data=export_chat_markdown(chat),
-                        file_name=f"chat_{chat_id[:8]}.md",
-                        mime="text/markdown",
-                        key=f"download_{chat_id}"
+                        file_name=f"AllRounder_Chat_{chat_id[:8]}.md",
+                        mime="text/markdown; charset=utf-8",
+                        key=f"export_download_{chat_id}",
+                        use_container_width=True
                     )
 
                 if st.button("🗑️ Delete Chat", key=f"delete_{chat_id}"):
@@ -818,7 +819,7 @@ elif st.session_state.page == "🧪 Evolution & Invention Lab":
                     inv_prompt = f"""
                     યુઝરનો આઈડિયા/પ્રોબ્લેમ: {invention_idea}
                     તું એક 'Algorithm Inventor & Model Architect' છે. આના આધારે:
-                    1. 🧪 નવો અલ્ગોરિધમ (New Algorithm Design)
+                    1. 🧪 નવો અલ્ગોરિધम (New Algorithm Design)
                     2. 📐 આર્કિટેક્ચર બ્લૂપ્રિન્ટ (Architecture Blueprint)
                     3. 🔬 પ્રયોગ યોજના (Experiment Plan & Implementation Steps)
                     ગુજરાતીમાં અત્યંત સ્પષ્ટ અને પ્રોફેશનલ ફોર્મેટમાં આપો.
