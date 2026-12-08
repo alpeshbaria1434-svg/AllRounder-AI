@@ -10,6 +10,7 @@ import time
 import urllib.request
 import urllib.parse
 import xml.etree.ElementTree as ET
+import concurrent.futures
 from datetime import datetime
 from PIL import Image
 from google import genai
@@ -58,13 +59,11 @@ def smart_generate(contents, use_search=False):
                     continue
                 else:
                     break
-        # જો મોડેલ ફેઈલ જાય તો બેકઅપ મોડેલ પર ટ્રાય કરો
         try:
             return client.models.generate_content(model=model_name, contents=contents)
         except Exception:
             continue
     
-    # જો બધા ફેલ જાય તો ડમી ઓબ્જેક્ટ અથવા ફોર્સ્ડ એરર ટેક્સ્ટ આપો
     class FallbackResponse:
         text = "⚠️ બધા જ AI મોડેલ્સ હાલ ઓવરલોડ છે અથવા 503/429 એરર આવી છે. કૃપા કરીને થોડીવાર પછી ફરી પ્રયાસ કરો."
     return FallbackResponse()
@@ -107,6 +106,35 @@ def call_openrouter(model_id, prompt):
             return res_data["choices"][0]["message"]["content"]
     except Exception:
         return "⚠️ હાલ આ મોડેલ ઉપલબ્ધ નથી અથવા બિઝી છે."
+
+# --- Parallel AI Council Helper Functions ---
+def fetch_single_council_ai(ai_name, council_prompt, base_context):
+    try:
+        if ai_name == "Gemini":
+            return "Gemini", smart_generate(base_context).text
+        elif ai_name == "DeepSeek":
+            return "DeepSeek", call_openrouter("deepseek/deepseek-r1:free", council_prompt)
+        elif ai_name == "Llama":
+            return "Llama", call_openrouter("meta-llama/llama-3.3-70b-instruct:free", council_prompt)
+        elif ai_name == "Qwen":
+            return "Qwen", call_openrouter("qwen/qwen-2.5-72b-instruct:free", council_prompt)
+        elif ai_name == "Mistral":
+            return "Mistral", call_openrouter("mistralai/mistral-small-3.1-24b-instruct:free", council_prompt)
+    except Exception as e:
+        return ai_name, f"⚠️ Error in {ai_name}: {str(e)}"
+
+def run_parallel_ai_council(council_prompt, base_context):
+    ai_list = ["Gemini", "DeepSeek", "Llama", "Qwen", "Mistral"]
+    results = {}
+    with concurrent.futures.ThreadPoolExecutor(max_workers=5) as executor:
+        future_to_ai = {
+            executor.submit(fetch_single_council_ai, ai, council_prompt, base_context): ai 
+            for ai in ai_list
+        }
+        for future in concurrent.futures.as_completed(future_to_ai):
+            ai_name, response = future.result()
+            results[ai_name] = response
+    return results
 
 # --- સુરક્ષિત લાઈવ ન્યૂઝ સર્ચ (Safe Google News RSS) ---
 def live_web_search(query, max_results=8):
@@ -506,13 +534,16 @@ if st.session_state.page == "💬 Personal Chat":
                         )
 
                         if mode == "🏛️ Top 5 AI Council + Master Judge":
-                            with st.spinner("ટોપ 5 અસલી AI (Gemini, DeepSeek, Llama, Qwen, Mistral) ચર્ચા કરી રહ્યા છે..."):
-                                council_prompt = f"આ સવાલનો વિગતવાર જવાબ આપો: {prompt if prompt else 'ઓડિયો પ્રશ્ન'}"
-                                ans_gemini = smart_generate(base_context).text
-                                ans_deepseek = call_openrouter("deepseek/deepseek-r1:free", council_prompt)
-                                ans_llama = call_openrouter("meta-llama/llama-3.3-70b-instruct:free", council_prompt)
-                                ans_qwen = call_openrouter("qwen/qwen-2.5-72b-instruct:free", council_prompt)
-                                ans_mistral = call_openrouter("mistralai/mistral-small-3.1-24b-instruct:free", council_prompt)
+                            council_prompt = f"આ સવાલનો વિગતવાર જવાબ આપો: {prompt if prompt else 'ઓડિયો પ્રશ્ન'}"
+                            
+                            with st.spinner("⚡ Top 5 અસલી AI (Gemini, DeepSeek, Llama, Qwen, Mistral) એકસાથે ચર્ચા કરી રહ્યા છે..."):
+                                council_responses = run_parallel_ai_council(council_prompt, base_context)
+
+                            ans_gemini = council_responses.get("Gemini", "")
+                            ans_deepseek = council_responses.get("DeepSeek", "")
+                            ans_llama = council_responses.get("Llama", "")
+                            ans_qwen = council_responses.get("Qwen", "")
+                            ans_mistral = council_responses.get("Mistral", "")
 
                             with st.expander("🏛️ 5 અસલી AI ના કાચા જવાબો જુઓ"):
                                 st.markdown(f"**🔵 Gemini:**\n{ans_gemini}\n")
@@ -591,7 +622,6 @@ elif st.session_state.page == "🛠️ Developer & Upgrade":
         st.markdown("### 🤖 Autonomous Upgrade Agent Bot")
         st.info("તમારો આઈડિયા આપો — આપણો Autonomous Agent GitHub અને વેબ સ્કેન કરીને, Multi-AI Council સાથે ચર્ચા કરશે, સેલ્ફ-હિલિંગ કોડ લૂપથી Syntax ચેક અને ફિક્સ કરશે અને ડાયરેક્ટ અપગ્રેડ આપશે.")
 
-        # 1. GitHub Live Upgrade Monitor
         with st.expander("📊 GitHub Live Upgrade Monitor (Last 5 Commits)", expanded=False):
             repo = get_github_repo()
             if repo:
@@ -604,7 +634,6 @@ elif st.session_state.page == "🛠️ Developer & Upgrade":
             else:
                 st.warning("GitHub Secrets સેટ નથી.")
 
-        # 2. Idea Input & Extra Options
         agent_idea = st.text_area("💡 તમારો Idea અથવા Upgrade કમાન્ડ લખો:", placeholder="દા.ત. એપમાં નવું ડેશબોર્ડ અથવા ડેટા એનાલિટિક્સ ટૂલ ઉમેરો...")
         agent_url = st.text_input("🌐 રેફરન્સ વેબસાઈટ લિંક (Optional URL):", placeholder="https://example.com/docs")
         use_google_search = st.checkbox("🔍 Live Google Search ચાલુ રાખો", value=True)
@@ -619,7 +648,6 @@ elif st.session_state.page == "🛠️ Developer & Upgrade":
                 status = st.status("🤖 Autonomous Agent કામ કરી રહ્યો છે...", expanded=True)
                 
                 try:
-                    # Step 1: Read current app.py, recent commits and optional URL
                     status.update(label="Step 1/4: GitHub અને રેફરન્સ વેબસાઈટ વાંચી રહ્યા છીએ...", state="running")
                     file_obj = repo.get_contents("app.py")
                     current_code = file_obj.decoded_content.decode("utf-8")
@@ -639,7 +667,6 @@ elif st.session_state.page == "🛠️ Developer & Upgrade":
                     
                     status.write("✅ કોડ અને ડેટા સફ્લતાપૂર્વક લોડ થઈ ગયા!")
 
-                    # Step 2: Multi-AI Discussion & Architecture Plan
                     status.update(label="Step 2/4: Multi-AI Council (Gemini + OpenRouter) આર્કિટેક્ચર પ્લાન બનાવી રહ્યા છે...", state="running")
                     council_prompt = f"""
                     યુઝરનો આઈડિયા: {agent_idea}
@@ -654,7 +681,6 @@ elif st.session_state.page == "🛠️ Developer & Upgrade":
                     
                     status.write("✅ AI Council પ્લાન તૈયાર!")
 
-                    # Step 3: Self-Healing Code Loop
                     status.update(label="Step 3/4: Self-Healing Code Loop (કોડ જનરેશન અને Syntax વેલિડેશન)...", state="running")
                     
                     max_attempts = 3
@@ -675,7 +701,7 @@ elif st.session_state.page == "🛠️ Developer & Upgrade":
                         
                         કડક નિયમો:
                         1. MODEL હંમેશા "gemini-3.5-flash-lite" જ રાખવું.
-                        2. જૂના કોઈ ફીચર (જેવા કે chat history, memory, ui_style, smart_generate, read_website વગેરે) તૂટવા કે નીકળવા ન જોઈએ.
+                        2. જૂના કોઈ ફીચર (જેવા કે chat history, memory, ui_style, smart_generate, read_website, parallel council વગેરે) તૂટવા કે નીકળવા ન જોઈએ.
                         3. કોઈ પણ ```python કે ``` માર્કડાઉન ટેગ વગર માત્ર શુદ્ધ Python કોડ જ આપજે.
                         """
                         raw_new_code = smart_generate(upgrade_prompt, use_search=use_google_search).text
@@ -696,7 +722,6 @@ elif st.session_state.page == "🛠️ Developer & Upgrade":
                     else:
                         status.write("✅ કોડ સંપૂર્ણપણે વેલિડ અને એરર-ફ્રી છે!")
 
-                    # Step 4: Audit & Save to Session State
                     status.update(label="Step 4/4: ફાઈનલ સિક્યુરિટી અને સ્ટેટ સેવિંગ...", state="running")
                     audit_prompt = f"આ Python કોડનો ટૂંકો Security Audit રિપોર્ટ ગુજરાતીમાં આપો:\n{new_code[:8000]}"
                     audit_report = smart_generate(audit_prompt).text
@@ -713,7 +738,6 @@ elif st.session_state.page == "🛠️ Developer & Upgrade":
                     status.update(label="❌ એજન્ટ રન થવામાં ભૂલ આવી.", state="error")
                     st.error(f"Error: {e}")
 
-        # Display Agent Results if available
         if "agent_new_code" in st.session_state:
             st.divider()
             st.markdown("### 📋 Agent Execution Results")
