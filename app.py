@@ -11,6 +11,7 @@ import urllib.request
 import urllib.parse
 import xml.etree.ElementTree as ET
 import concurrent.futures
+from aura_panel import render_aura_panel
 from datetime import datetime
 from PIL import Image
 from google import genai
@@ -20,6 +21,9 @@ from gtts import gTTS
 
 # --- પેજ સેટિંગ ---
 st.set_page_config(page_title="All-Rounder AI v4.5", page_icon="🧠", layout="centered")
+if st.sidebar.toggle("🧠 AURA Control Panel"):
+    render_aura_panel()
+    st.stop()
 
 # --- UI Style Import ---
 apply_gemini_style()
